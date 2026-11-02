@@ -88,7 +88,7 @@ static const char g_glFragmentShader[] =
 ""
 "vec4 getColor(vec2 coords)"
 "{"
-"    vec2 texCoords = (v_atlasInfo.pq + clamp(coords, 0.0, v_atlasInfo.t-1))/v_atlasInfo.s;"
+"    vec2 texCoords = (v_atlasInfo.pq + floor(clamp(coords, 0.0, v_atlasInfo.t-1)) + 0.5)/v_atlasInfo.s;"
 "    vec4 texel = texture2D(u_texture, texCoords);"
 "    if (v_paletteMode > 0.5) {"
 "        float index = floor(texel.r * 255.0 + 0.5);"
@@ -99,6 +99,7 @@ static const char g_glFragmentShader[] =
 "}"
 "void main()"
 "{"
+"    vec2 wrapAxes = vec2(mod(floor(v_combine.p+0.5), 2.0), floor(v_combine.p/2.0));"
 "    vec2 texelPos = (v_texCoord.st/v_texCoord.p)*v_atlasInfo.t/(256.0);"
 "    vec2 tex1mod = mod(vec2(texelPos.x-0.25, texelPos.y-0.25), v_atlasInfo.t);"
 "    vec2 tex2mod = mod(vec2(texelPos.x+0.25, texelPos.y-0.25), v_atlasInfo.t);"
@@ -108,10 +109,10 @@ static const char g_glFragmentShader[] =
 "    vec2 tex2clamp = clamp(vec2(texelPos.x+0.25, texelPos.y-0.25), 0.0, v_atlasInfo.t);"
 "    vec2 tex3clamp = clamp(vec2(texelPos.x-0.25, texelPos.y+0.25), 0.0, v_atlasInfo.t);"
 "    vec2 tex4clamp = clamp(vec2(texelPos.x+0.25, texelPos.y+0.25), 0.0, v_atlasInfo.t);"
-"    vec2 tex1 = mix(tex1clamp, tex1mod, v_combine.p);"
-"    vec2 tex2 = mix(tex2clamp, tex2mod, v_combine.p);"
-"    vec2 tex3 = mix(tex3clamp, tex3mod, v_combine.p);"
-"    vec2 tex4 = mix(tex4clamp, tex4mod, v_combine.p);"
+"    vec2 tex1 = mix(tex1clamp, tex1mod, wrapAxes);"
+"    vec2 tex2 = mix(tex2clamp, tex2mod, wrapAxes);"
+"    vec2 tex3 = mix(tex3clamp, tex3mod, wrapAxes);"
+"    vec2 tex4 = mix(tex4clamp, tex4mod, wrapAxes);"
 "    vec4 c1 = mix(getColor(tex1), getColor(tex2), 0.5);"
 "    vec4 c2 = mix(getColor(tex3), getColor(tex4), 0.5);"
 "    vec4 textureColor = mix(c1, c2, 0.5);"
@@ -724,6 +725,13 @@ static float screenCoordinate(float coordinate)
     return coordinate > bias - 65536.f && coordinate < bias + 65536.f ? coordinate - bias : coordinate;
 }
 
+// Capture both clamp axes in each vertex so queued batches retain their state.
+void GlideRenderer::setTextureClamp(x86::reg32 tmu, bool clampS, bool clampT)
+{
+    NFS2_ASSERT(tmu == 0);
+    m_textureWrap = (clampS ? 0u : 1u) | (clampT ? 0u : 2u);
+}
+
 void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c)
 {
     static unsigned vertexDiagnostics = 0;
@@ -752,7 +760,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
     m_vertices[m_vertexCount].u2 = a->oow;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
@@ -772,7 +780,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
     m_vertices[m_vertexCount].u2 = b->oow;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
@@ -791,7 +799,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].v = c->tmuvtx[0].tow;
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
     m_vertices[m_vertexCount].u2 = c->oow;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);

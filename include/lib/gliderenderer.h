@@ -78,6 +78,7 @@ public:
     void setBlendFactors(const std::array<unsigned int, 4>& factors);
     void setColorFactor(float colorFactor);
     void setAlphaFactor(float alphaFactor);
+    void setTextureClamp(x86::reg32 tmu, bool clampS, bool clampT);
     void setTexture(x86::reg32 tmu, x86::reg32 address);
     void setPalette(const x86::reg32* colors);
     void setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
@@ -106,6 +107,7 @@ private:
     unsigned int            m_paletteTexture;
     std::array<x86::reg32, 256> m_palette{};
     float                   m_texturePaletteMode = 0;
+    unsigned                m_textureWrap = 3; // S and T default to wrap.
     int                     m_attributes[6];
     int                     m_transform;
     //int                     m_textureBind;

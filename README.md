@@ -129,7 +129,8 @@ The local graphics regression uses generated red/blue textures to verify that
 queued triangles retain their texture pixels when the same texture address is
 reused before a frame swap. It also checks late palette updates, clipped mirror
 clears and drawing, staged CPU backgrounds, separate front/back buffers, and
-overlapping surfaces in W-depth and Z-depth modes. It requires a graphical macOS session, and is also
+overlapping surfaces in W-depth and Z-depth modes. Texture-edge checks also verify
+clamping at Original, 2×, and 3×, while preserving requested wrapping. It requires a graphical macOS session, and is also
 run by the macOS release pipeline:
 
 ```sh

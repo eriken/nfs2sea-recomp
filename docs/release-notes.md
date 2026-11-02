@@ -1,3 +1,10 @@
+## Changes in 0.2.2
+
+- Remove visible tile seams from loading and menu artwork, and the horizontal sky seam during races, confirmed at Enhanced 3×.
+- Honor the game's S/T texture-clamping settings independently and preserve them in queued geometry. Retain wrapping for textures that request it.
+- Sample atlas texel centers to prevent neighboring textures bleeding into edge pixels.
+- Add texture-edge regression checks at Original, Enhanced 2×, and Enhanced 3×, plus a wrapping check at 3×.
+
 ## Changes in 0.2.1
 
 - Use the original icon from the user’s ISO for the launcher header and both running apps’ Dock icons. Keep game artwork in the private installation cache.

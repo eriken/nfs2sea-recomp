@@ -46,6 +46,8 @@ int main(int argc, char** argv) {
             for (unsigned i=0; i<64*64; ++i) app.getMemory<x86::reg16>(address+i*2) = 0x001f;
             renderer.unlock(1);
         }
+        const bool wrapEdges = argc > 1 && std::strcmp(argv[1], "--atlas-wrap") == 0;
+        const bool tileEdges = wrapEdges || (argc > 1 && std::strcmp(argv[1], "--atlas-edges") == 0);
         auto quad = [&](float left, float right, float reciprocalW=1.f, float z=0.f) {
             win32::GrVertex v[4] = {};
             for (auto& vertex : v) {
@@ -57,11 +59,24 @@ int main(int argc, char** argv) {
             v[1].x=right; v[1].y=0;
             v[2].x=left; v[2].y=64;
             v[3].x=right; v[3].y=64;
+            if (tileEdges) {
+                v[1].tmuvtx[0].sow=v[3].tmuvtx[0].sow=256.f*reciprocalW;
+                v[2].tmuvtx[0].tow=v[3].tmuvtx[0].tow=256.f*reciprocalW;
+            }
             glide.drawTriangle(&v[0], &v[1], &v[2]);
             glide.drawTriangle(&v[1], &v[3], &v[2]);
         };
         std::vector<x86::reg32> red(64*64, 0xff0000ff), blue(64*64, 0x0000ffff);
-        if (argc > 1 && (std::strcmp(argv[1], "--wdepth") == 0 || std::strcmp(argv[1], "--wdepth-reverse") == 0 || std::strcmp(argv[1], "--zdepth") == 0)) {
+        if (tileEdges) {
+            // Opposite edges differ: wrapping a smoothing tap at UV=0 would
+            // pull blue into the red edge, creating a seam at enhanced scales.
+            glide.setTextureClamp(0,!wrapEdges,!wrapEdges);
+            auto texture=red;
+            for (unsigned i=0; i<64; ++i) { texture[63*64+i]=blue[0]; texture[i*64+63]=blue[0]; }
+            glide.setTextureData(0,8,texture.data(),2,2,win32::TF_RGBA_8888);
+            glide.setTexture(0,8);
+            quad(0,64);
+        } else if (argc > 1 && (std::strcmp(argv[1], "--wdepth") == 0 || std::strcmp(argv[1], "--wdepth-reverse") == 0 || std::strcmp(argv[1], "--zdepth") == 0)) {
             const bool wdepth = std::strcmp(argv[1], "--zdepth") != 0;
             glide.setDepthMode(wdepth ? 2 : 1);
             glide.setZTest(true);
@@ -129,6 +144,21 @@ int main(int argc, char** argv) {
                 if (!(outside[0]>240 && outside[1]<15 && outside[2]<15)) result=3;
             }
         }
+        if (wrapEdges) {
+            const auto* corner=pixels.data();
+            if (!(corner[0]>40 && corner[0]<90 && corner[2]>170 && corner[2]<210)) result=5;
+        } else if (tileEdges) {
+            for (unsigned i=0; i<width-scale*2; ++i) {
+                for (unsigned offset : {i*4, i*width*4}) {
+                    const auto* pixel=&pixels[offset];
+                    if (!(pixel[0]>240 && pixel[1]<15 && pixel[2]<15)) {
+                        std::printf("Opposite-edge bleed: %u,%u,%u\n",pixel[0],pixel[1],pixel[2]);
+                        result=4; break;
+                    }
+                }
+                if (result) break;
+            }
+        } else
         if (!(left[0]>240 && left[1]<15 && left[2]<15 && right[0]<15 && right[1]<15 && right[2]>240)) result=2;
     }
     SDL_Quit();
