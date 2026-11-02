@@ -1,0 +1,167 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+@MainActor
+final class LauncherModel: ObservableObject {
+    @Published var iso: URL?
+    @Published var busy = false
+    @Published var status = "Choose your game disc image to begin."
+    @Published var error: String?
+    @Published var needsTools = false
+
+    let library = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("NFS2SEA", isDirectory: true)
+
+    init() {
+        if let path = UserDefaults.standard.string(forKey: "lastISO"), FileManager.default.fileExists(atPath: path) {
+            iso = URL(fileURLWithPath: path)
+            status = "Ready to launch."
+        }
+    }
+
+    func chooseISO() {
+        let picker = NSOpenPanel()
+        picker.title = "Choose your Need for Speed II SE ISO"
+        picker.prompt = "Choose ISO"
+        picker.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .diskImage]
+        picker.allowsMultipleSelection = false
+        picker.canChooseDirectories = false
+        if picker.runModal() == .OK, let selected = picker.url {
+            iso = selected
+            error = nil
+            status = "Ready to launch."
+            UserDefaults.standard.set(selected.path, forKey: "lastISO")
+        }
+    }
+
+    func launch() {
+        guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
+        busy = true
+        error = nil
+        needsTools = false
+        status = "Preparing to launch…"
+        let library = library
+        Task.detached { [self] in
+            let tools = Process()
+            tools.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+            tools.arguments = ["-p"]
+            tools.standardOutput = FileHandle.nullDevice
+            tools.standardError = FileHandle.nullDevice
+            do {
+                try tools.run()
+                tools.waitUntilExit()
+                if tools.terminationStatus != 0 {
+                    await MainActor.run {
+                        self.needsTools = true
+                        self.error = "Apple’s Command Line Tools are needed to prepare your game. Install them, then press Launch again."
+                        self.status = "One-time setup required."
+                        self.busy = false
+                    }
+                    return
+                }
+                let task = Process()
+                let pipe = Pipe()
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                task.arguments = [resources.appendingPathComponent("backend.py").path,
+                                  "--iso", iso.path, "--resources", resources.path,
+                                  "--cache-root", library.path]
+                task.standardOutput = pipe
+                task.standardError = pipe
+                try task.run()
+                var pending = ""
+                while true {
+                    let data = pipe.fileHandleForReading.availableData
+                    if data.isEmpty { break }
+                    pending += String(decoding: data, as: UTF8.self)
+                    while let newline = pending.firstIndex(of: "\n") {
+                        let line = String(pending[..<newline])
+                        pending.removeSubrange(...newline)
+                        await MainActor.run {
+                            if line.hasPrefix("STATUS: ") { self.status = String(line.dropFirst(8)) }
+                            if line.hasPrefix("ERROR: ") { self.error = String(line.dropFirst(7)) }
+                        }
+                    }
+                }
+                task.waitUntilExit()
+                await MainActor.run {
+                    self.busy = false
+                    if task.terminationStatus != 0 && self.error == nil {
+                        self.error = "The game could not be prepared. Open the log for details."
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.error = error.localizedDescription
+                    self.busy = false
+                }
+            }
+        }
+    }
+
+    func installTools() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        task.arguments = ["--install"]
+        try? task.run()
+    }
+
+    func openLog() {
+        NSWorkspace.shared.open(library.appendingPathComponent("launcher.log"))
+    }
+}
+
+struct LauncherView: View {
+    @StateObject private var model = LauncherModel()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 14) {
+                Image(systemName: "car.side.fill").font(.system(size: 36)).foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Need for Speed II SE").font(.title2.bold())
+                    Text("3dfx · Apple Silicon").foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Your game disc").font(.headline)
+                HStack {
+                    Text(model.iso?.lastPathComponent ?? "No ISO selected")
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(model.iso == nil ? .secondary : .primary)
+                    Spacer()
+                    Button("Choose ISO…") { model.chooseISO() }.disabled(model.busy)
+                }
+                Text("The first launch prepares a private copy of your game. Later launches use that copy.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if model.busy { ProgressView().controlSize(.small) }
+                Text(model.status).font(.callout)
+                if let error = model.error {
+                    Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                }
+            }.frame(minHeight: 65, alignment: .topLeading)
+            HStack {
+                if model.needsTools {
+                    Button("Install Build Tools…") { model.installTools() }
+                } else {
+                    Text("Your ISO and game files stay on this Mac.").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if model.error != nil { Button("Open Log") { model.openLog() } }
+                Button("Launch") { model.launch() }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(model.iso == nil || model.busy)
+            }
+        }
+        .padding(28).frame(width: 540)
+        .task { if model.iso == nil { model.chooseISO() } }
+    }
+}
+
+@main
+struct NFS2SEALauncher: App {
+    var body: some Scene {
+        Window("Need for Speed II SE", id: "launcher") { LauncherView() }
+            .windowResizability(.contentSize)
+    }
+}

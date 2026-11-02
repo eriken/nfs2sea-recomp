@@ -12,6 +12,18 @@ version is targeted; the separate software-rendered game and NFS III are absent.
 Based on [motor-dev/nfs-recompiled](https://github.com/motor-dev/nfs-recompiled).
 See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance and source notices.
 
+## macOS launcher
+
+Download the Apple Silicon launcher from [Releases](https://github.com/eriken/nfs2sea-recomp/releases).
+Open the app, choose your ISO in the dialog, then press **Launch**. First launch
+prepares and compiles your private game component; later launches reuse it.
+Requires macOS 15 or later and Apple's Command Line Tools. The app offers the
+Apple installer if needed; Homebrew is not required. This experimental release
+is ad-hoc signed and is not notarized.
+
+Game files and saves stay in `~/Library/Application Support/NFS2SEA`.
+The release contains only the launcher, translator, runtime and supporting libraries.
+
 ## Status
 
 Tested on an Apple M3 Pro: intro/menu, race loading and play, pause/resume, and
@@ -72,8 +84,20 @@ Run `python3 tools/check_source_only.py` after staging changes. It audits the
 actual Git index and rejects media/binaries, generated translations, and embedded
 executable segments. CI repeats this check. No game files are used by public CI.
 
-The local generation/import steps can be invoked by a future ISO-based launcher.
-The repository currently provides command-line tooling rather than a launcher UI.
+## Release builds
+
+GitHub Actions checks source boundaries and builds the ARM64 launcher on macOS 15.
+Tags matching `v*` publish an experimental prerelease with a ZIP and SHA-256 checksum.
+No game files or generated game translation enter CI. Both the package directory
+and final ZIP are audited before upload.
+
+To reproduce locally, install CMake and the Python requirements, then run:
+
+```sh
+.venv/bin/python tools/build_macos_release.py --version 0.1.0-dev
+```
+
+SDL is built from a pinned source revision. The package targets macOS 15 ARM64.
 
 ## Tests without game files
 

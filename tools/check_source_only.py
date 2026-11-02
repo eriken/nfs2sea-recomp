@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT_SUFFIXES = {'.cpp', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.yaml', '.toml'}
+TEXT_SUFFIXES = {'.cpp', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.yaml', '.toml', '.swift'}
 SPECIAL_NAMES = {'.gitignore', '.gitattributes', 'CMakeLists.txt', 'LICENSE', 'NOTICE'}
 BINARY_MAGIC = (b'MZ', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\x7fELF')
 

@@ -37,3 +37,5 @@ __pycache__/
 .venv/
 .DS_Store
 startup.log
+
+*.a

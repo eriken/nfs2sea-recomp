@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Package an asset-free ARM64 launcher and handwritten runtime."""
+import argparse
+import hashlib
+import importlib.metadata
+import json
+from pathlib import Path
+import plistlib
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(args):
+    subprocess.run([str(arg) for arg in args], check=True)
+
+
+def package(build, sdl, version, build_id, destination):
+    if not re.fullmatch(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?', version):
+        raise ValueError('Use a semantic release version.')
+    folder = destination / ('nfs2sea-launcher-' + version + '-macos-arm64')
+    if folder.exists():
+        raise ValueError('Package output already exists: ' + str(folder))
+    app = folder / 'NFS II SE Launcher.app'
+    contents = app / 'Contents'
+    resources = contents / 'Resources'
+    for child in ('MacOS', 'Frameworks', 'Resources/Runtime', 'Resources/Python', 'Resources/SDLHeaders', 'Resources/Source', 'Resources/Licenses'):
+        (contents / child).mkdir(parents=True, exist_ok=True)
+    source = resources / 'Source'
+    for name in ('include', 'disasm', 'tools'):
+        if name == 'tools':
+            (source / name).mkdir()
+            for file in ('generate.py', 'prepare_game_data.py'):
+                shutil.copy2(ROOT / name / file, source / name / file)
+        else:
+            shutil.copytree(ROOT / name, source / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    (source / 'src/nfs2sea').mkdir(parents=True)
+    shutil.copy2(ROOT / 'src/nfs2sea/nfs2sea_main.cpp', source / 'src/nfs2sea/nfs2sea_main.cpp')
+    shutil.copy2(build / 'libnfs_core.a', resources / 'Runtime/libnfs_core.a')
+    shutil.copy2(sdl / 'lib/libSDL3.0.dylib', contents / 'Frameworks/libSDL3.0.dylib')
+    shutil.copytree(sdl / 'include/SDL3', resources / 'SDLHeaders/SDL3')
+    import capstone
+    shutil.copytree(Path(capstone.__file__).parent, resources / 'Python/capstone',
+                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'include'))
+    distribution = importlib.metadata.distribution('capstone')
+    for file in distribution.files or []:
+        if file.name == 'LICENSE.TXT':
+            shutil.copy2(distribution.locate_file(file), resources / 'Licenses/Capstone.txt')
+            break
+    sdl_license = sdl / 'share/licenses/SDL3/LICENSE.txt'
+    if not sdl_license.exists():
+        raise ValueError('SDL license missing from install prefix.')
+    shutil.copy2(sdl_license, resources / 'Licenses/SDL3.txt')
+    shutil.copy2(ROOT / 'THIRD_PARTY.md', resources / 'Licenses/THIRD_PARTY.md')
+    shutil.copy2(ROOT / 'launcher/backend.py', resources / 'backend.py')
+    generator = runpy.run_path(str(ROOT / 'tools/generate.py'))
+    (resources / 'release.json').write_text(json.dumps({'version': version, 'build_id': build_id,
+        'executable_sha256': generator['EXPECTED_EXE'], 'sound_sha256': generator['EXPECTED_SOUND']}, indent=2) + '\n')
+    executable = contents / 'MacOS/NFS2SEALauncher'
+    run(['/usr/bin/xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', '-O',
+         '-target', 'arm64-apple-macos15.0', '-framework', 'SwiftUI', '-framework', 'AppKit',
+         ROOT / 'launcher/Launcher.swift', '-o', executable])
+    info = {'CFBundleName': 'NFS II SE Launcher', 'CFBundleDisplayName': 'NFS II SE Launcher',
+            'CFBundleIdentifier': 'io.github.eriken.nfs2sea-launcher', 'CFBundleExecutable': 'NFS2SEALauncher',
+            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1',
+            'CFBundleShortVersionString': version.removeprefix('v').split('-')[0],
+            'LSMinimumSystemVersion': '15.0', 'NSHighResolutionCapable': True}
+    (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+    run(['/usr/bin/install_name_tool', '-id', '@rpath/libSDL3.0.dylib', contents / 'Frameworks/libSDL3.0.dylib'])
+    for library in app.rglob('*.dylib'):
+        run(['/usr/bin/codesign', '--force', '--sign', '-', library])
+    run(['/usr/bin/codesign', '--force', '--sign', '-', app])
+    (folder / 'README.txt').write_text('''NFS II SE Launcher — experimental Apple Silicon release
+
+Requires macOS 15 or later and Apple's Command Line Tools.
+Open NFS II SE Launcher.app, choose your Need for Speed II SE ISO, and press Launch.
+The first launch builds the private game component locally and may take a few minutes.
+The app offers Apple's build-tool installer if those tools are missing. Homebrew is not needed.
+
+No game assets, original executables, or generated game code are in this download.
+Prepared files and saves remain in ~/Library/Application Support/NFS2SEA.
+Keep your ISO available when choosing a new disc. Later launches reuse the cached installation.
+Only the documented September 1997 SE revision is currently supported.
+
+This experimental release is ad-hoc signed. Developer ID signing and notarization
+are not configured. Rendering limitations and source notices are documented at
+https://github.com/eriken/nfs2sea-recomp
+''')
+    manifest = {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(folder.rglob('*')) if p.is_file()}
+    (folder / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    return folder
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--build', required=True, type=Path)
+    parser.add_argument('--sdl-prefix', required=True, type=Path)
+    parser.add_argument('--version', required=True)
+    parser.add_argument('--build-id', required=True)
+    parser.add_argument('--destination', type=Path, default=ROOT / 'dist')
+    args = parser.parse_args()
+    print(package(args.build.resolve(), args.sdl_prefix.resolve(), args.version, args.build_id, args.destination.resolve()))
+
+if __name__ == '__main__':
+    main()

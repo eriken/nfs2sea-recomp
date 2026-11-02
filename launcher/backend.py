@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Private ISO import/build/launch backend; never downloads game material."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+
+
+def status(message):
+    print('STATUS: ' + message, flush=True)
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            value.update(block)
+    return value.hexdigest()
+
+
+def find(root, name):
+    matches = [p for p in root.iterdir() if p.name.casefold() == name.casefold()]
+    if len(matches) != 1:
+        raise RuntimeError('The selected disc does not contain ' + name + '.')
+    return matches[0]
+
+
+def run(command, log, env=None):
+    subprocess.run([str(item) for item in command], stdout=log, stderr=subprocess.STDOUT, env=env, check=True)
+
+
+def cache_valid(directory, iso_hash, build_id):
+    try:
+        manifest = json.loads((directory / 'installation.json').read_text())
+        binary = directory / 'bin/nfs2sea'
+        return (manifest['iso_sha256'] == iso_hash and manifest['build_id'] == build_id
+                and binary.is_file() and (directory / 'GameData/install.win').is_file()
+                and digest(binary) == manifest['binary_sha256'])
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def prepare(iso, resources, cache_root, log):
+    if not iso.is_file():
+        raise RuntimeError('Choose an existing ISO file, then try Launch again.')
+    configuration = json.loads((resources / 'release.json').read_text())
+    build_id = configuration['build_id']
+    status('Checking your disc image…')
+    iso_hash = digest(iso)
+    directory = cache_root / 'Installations' / (iso_hash + '-' + build_id[:12])
+    if cache_valid(directory, iso_hash, build_id):
+        status('Using your prepared game.')
+        return directory
+    directory.mkdir(parents=True, exist_ok=True)
+    source = resources / 'Source'
+    env = dict(os.environ)
+    env['PYTHONPATH'] = str(resources / 'Python')
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
+    status('Opening your disc image read-only…')
+    mounted = subprocess.check_output(['/usr/bin/hdiutil', 'attach', '-readonly', '-nobrowse', '-plist', str(iso)], stderr=log)
+    entities = plistlib.loads(mounted)['system-entities']
+    mount = next((Path(entry['mount-point']) for entry in entities if entry.get('mount-point')), None)
+    device = next((entry['dev-entry'] for entry in entities if entry.get('dev-entry')), None)
+    try:
+        if mount is None:
+            raise RuntimeError('The disc image could not be mounted.')
+        executable, sound = find(mount, 'NFS2SEA.EXE'), find(mount, 'EACSND.DLL')
+        if digest(executable) != configuration['executable_sha256'] or digest(sound) != configuration['sound_sha256']:
+            raise RuntimeError('This ISO contains an unsupported game revision. Use the supported September 1997 Need for Speed II SE disc.')
+        status('Preparing the accelerated game from your ISO…')
+        run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
+             '--output', directory / 'generated'], log, env)
+        if not (directory / 'GameData').exists():
+            status('Copying game files to your private library…')
+            run([sys.executable, source / 'tools/prepare_game_data.py', '--cd-root', mount,
+                 '--output', directory / 'GameData'], log, env)
+    finally:
+        if device:
+            subprocess.run(['/usr/bin/hdiutil', 'detach', device], stdout=log, stderr=subprocess.STDOUT)
+
+    status('Building your game locally. This first launch can take a few minutes…')
+    compiler = subprocess.check_output(['/usr/bin/xcrun', '--find', 'clang++'], stderr=log).decode().strip()
+    generated = directory / 'generated/src/nfs2sea/disassembly'
+    objects = directory / 'objects'
+    objects.mkdir(exist_ok=True)
+    sources = sorted(generated.glob('*.cpp')) + [source / 'src/nfs2sea/nfs2sea_main.cpp']
+    flags = ['-std=c++17', '-O2', '-arch', 'arm64', '-mmacosx-version-min=15.0', '-DWITH_MMX',
+             '-DGL_SILENCE_DEPRECATION', '-I' + str(source / 'include'), '-I' + str(generated),
+             '-I' + str(resources / 'SDLHeaders')]
+    def compile_source(item):
+        index, cpp = item
+        obj = objects / ('%03d.o' % index)
+        run([compiler] + flags + ['-c', cpp, '-o', obj], log, env)
+        return obj
+    with ThreadPoolExecutor(max_workers=min(4, max(1, (os.cpu_count() or 2) // 2))) as pool:
+        compiled = list(pool.map(compile_source, enumerate(sources)))
+    (directory / 'bin').mkdir(exist_ok=True)
+    (directory / 'Frameworks').mkdir(exist_ok=True)
+    sdl = directory / 'Frameworks/libSDL3.0.dylib'
+    shutil.copy2(resources.parent / 'Frameworks/libSDL3.0.dylib', sdl)
+    binary = directory / 'bin/nfs2sea'
+    run([compiler, '-arch', 'arm64', '-mmacosx-version-min=15.0', *compiled,
+         resources / 'Runtime/libnfs_core.a', sdl, '-framework', 'OpenGL',
+         '-Wl,-rpath,@executable_path/../Frameworks', '-o', binary], log, env)
+    run(['/usr/bin/codesign', '--force', '--sign', '-', binary], log)
+    (directory / 'installation.json').write_text(json.dumps({
+        'iso_sha256': iso_hash, 'build_id': build_id, 'binary_sha256': digest(binary)
+    }, indent=2) + '\n')
+    return directory
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--iso', required=True, type=Path)
+    parser.add_argument('--resources', required=True, type=Path)
+    parser.add_argument('--cache-root', required=True, type=Path)
+    parser.add_argument('--prepare-only', action='store_true')
+    args = parser.parse_args()
+    args.cache_root.mkdir(parents=True, exist_ok=True)
+    log_path = args.cache_root / 'launcher.log'
+    with log_path.open('w') as log:
+        try:
+            directory = prepare(args.iso.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
+            if args.prepare_only:
+                status('Your game is ready.')
+                return 0
+            status('Running Need for Speed II SE…')
+            result = subprocess.run([str(directory / 'bin/nfs2sea'), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT)
+            if result.returncode:
+                raise RuntimeError('The game quit unexpectedly. Open the log for details.')
+            status('Ready to launch again.')
+            return 0
+        except Exception as error:
+            message = 'Game preparation failed. Open the log for details.' if isinstance(error, subprocess.CalledProcessError) else str(error)
+            print('ERROR: ' + message, flush=True)
+            print(repr(error), file=log)
+            return 1
+
+if __name__ == '__main__':
+    raise SystemExit(main())

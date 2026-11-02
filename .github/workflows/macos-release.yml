@@ -1,0 +1,67 @@
+name: macOS ARM64 launcher
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-launcher-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python tools/check_source_only.py
+      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: python -m compileall -q launcher disasm tools
+  build:
+    needs: source
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify native ARM64 runner
+        run: test "$(uname -m)" = arm64
+      - run: python -m pip install -r requirements.txt
+      - name: Build and audit asset-free launcher
+        run: python tools/build_macos_release.py --version "$RELEASE_VERSION" --build-id "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-launcher
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64-launcher
+          path: release-assets
+      - name: Publish experimental release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/*.zip release-assets/SHA256SUMS \
+            --verify-tag --prerelease --title "NFS II SE Launcher $GITHUB_REF_NAME — macOS ARM64" \
+            --notes-file docs/release-notes.md
