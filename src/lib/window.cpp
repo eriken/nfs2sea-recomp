@@ -76,8 +76,10 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
             SDL_Log("Reusing Glide window for game menus: %s", title);
             return s_glideWindow;
         }
-        SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL);
+        SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (created) {
+            const char* fullscreen = SDL_getenv("NFS2SEA_FULLSCREEN");
+            if (fullscreen && std::strcmp(fullscreen, "1") == 0) SDL_SetWindowFullscreen(created, true);
             SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");
             SDL_RaiseWindow(created);
         }
@@ -145,6 +147,17 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
                     {
                         SDL_Scancode scancode = event.key.scancode;
                         SDL_Keycode sym = event.key.key;
+                        if (sym == SDLK_RETURN && (event.key.mod & SDL_KMOD_ALT)) {
+                            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                                onMainThread([] {
+                                    if (s_firstGameWindow) {
+                                        auto* target = s_firstGameWindow->m_window;
+                                        SDL_SetWindowFullscreen(target, !(SDL_GetWindowFlags(target) & SDL_WINDOW_FULLSCREEN));
+                                    }
+                                });
+                            }
+                            continue;
+                        }
 
                         BOOL isWMChar = false;
 

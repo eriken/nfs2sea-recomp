@@ -21,6 +21,13 @@ Requires macOS 15 or later and Apple's Command Line Tools. The app offers the
 Apple installer if needed; Homebrew is not required. This experimental release
 is ad-hoc signed and is not notarized.
 
+Choose **Original**, **Enhanced 2×**, or **Enhanced 3×** in the launcher.
+Enhanced modes render 3D geometry at twice or three times the original width and
+height. They retain the original artwork and 4:3 proportions; 2× is a useful
+starting point. Settings apply on the next launch without rebuilding the game.
+Enable **Fullscreen**, or press **Option–Return** during play to switch between
+fullscreen and windowed mode. Windows support Retina pixel density.
+
 Game files and saves stay in `~/Library/Application Support/NFS2SEA`.
 The release contains only the launcher, translator, runtime and supporting libraries.
 The launcher hides while the game runs and returns when it closes. Exit to System

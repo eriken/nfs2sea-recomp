@@ -120,6 +120,8 @@ def main():
     parser.add_argument('--iso', required=True, type=Path)
     parser.add_argument('--resources', required=True, type=Path)
     parser.add_argument('--cache-root', required=True, type=Path)
+    parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
+    parser.add_argument('--fullscreen', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
     args.cache_root.mkdir(parents=True, exist_ok=True)
@@ -131,7 +133,8 @@ def main():
                 status('Your game is ready.')
                 return 0
             status('Running Need for Speed II SE…')
-            result = subprocess.run([str(directory / 'bin/nfs2sea'), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT)
+            game_env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(args.render_scale), NFS2SEA_FULLSCREEN="1" if args.fullscreen else "0")
+            result = subprocess.run([str(directory / 'bin/nfs2sea'), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)
             if result.returncode:
                 raise RuntimeError('The game quit unexpectedly. Open the log for details.')
             status('Ready to launch again.')

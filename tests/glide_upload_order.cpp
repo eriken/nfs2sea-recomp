@@ -12,6 +12,10 @@ struct RendererTestAccess {
     static void read(Renderer& r, std::vector<unsigned char>& pixels) {
         r.setCurrent();
         glBindTexture(GL_TEXTURE_2D, r.m_texture);
+        GLint width=0, height=0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        if (width != int(r.m_width*r.m_renderScale) || height != int(r.m_height*r.m_renderScale)) std::abort();
         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         r.clearCurrent();
     }
@@ -112,14 +116,16 @@ int main(int argc, char** argv) {
         }
         glide.swap();
         if (argc > 1 && std::strcmp(argv[1], "--backbuffer") == 0) glide.clear(0x0000ff);
-        std::vector<unsigned char> pixels(64*64*4);
+        const unsigned scale = renderer.getRenderScale();
+        const unsigned width = 64*scale;
+        std::vector<unsigned char> pixels(width*width*4);
         win32::RendererTestAccess::read(renderer, pixels);
-        const auto* left=&pixels[(32*64+16)*4];
-        const auto* right=&pixels[(32*64+48)*4];
+        const auto* left=&pixels[(32*scale*width+16*scale)*4];
+        const auto* right=&pixels[(32*scale*width+48*scale)*4];
         std::printf("Left RGB: %u,%u,%u; right RGB: %u,%u,%u\n",left[0],left[1],left[2],right[0],right[1],right[2]);
         if (argc > 1 && std::strcmp(argv[1], "--clip") == 0) {
             for (unsigned y : {8u, 56u}) {
-                const auto* outside=&pixels[(y*64+48)*4];
+                const auto* outside=&pixels[(y*scale*width+48*scale)*4];
                 if (!(outside[0]>240 && outside[1]<15 && outside[2]<15)) result=3;
             }
         }

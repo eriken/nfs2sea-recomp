@@ -35,7 +35,7 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func launch() {
+    func launch(renderScale: Int, fullscreen: Bool) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
         error = nil
@@ -65,7 +65,8 @@ final class LauncherModel: ObservableObject {
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                 task.arguments = [resources.appendingPathComponent("backend.py").path,
                                   "--iso", iso.path, "--resources", resources.path,
-                                  "--cache-root", library.path]
+                                  "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
+                if fullscreen { task.arguments?.append("--fullscreen") }
                 task.standardOutput = pipe
                 task.standardError = pipe
                 try task.run()
@@ -117,6 +118,8 @@ final class LauncherModel: ObservableObject {
 }
 
 struct LauncherView: View {
+    @AppStorage("fullscreen") private var fullscreen = false
+    @AppStorage("renderScale") private var renderScale = 1
     @StateObject private var model = LauncherModel()
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -138,6 +141,15 @@ struct LauncherView: View {
                 Text("The first launch prepares a private copy of your game. Later launches use that copy.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            Picker("Graphics", selection: $renderScale) {
+                Text("Original").tag(1)
+                Text("Enhanced 2×").tag(2)
+                Text("Enhanced 3×").tag(3)
+            }.disabled(model.busy)
+            Toggle("Fullscreen", isOn: $fullscreen).disabled(model.busy)
+            Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
+            Text("Higher settings sharpen 3D edges. Original textures and menu artwork retain their original detail.")
+                .font(.caption).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.status).font(.callout)
@@ -153,7 +165,7 @@ struct LauncherView: View {
                 }
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
-                Button("Launch") { model.launch() }
+                Button("Launch") { model.launch(renderScale: renderScale, fullscreen: fullscreen) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(model.iso == nil || model.busy)
             }

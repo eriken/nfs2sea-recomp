@@ -30,6 +30,7 @@ public:
     void updatePalette(x86::reg32 colorCount, const x86::reg32* colors);
     x86::reg32 getVideoMemorySize() const { return m_videoMemory->getBlockSize(); }
 
+    unsigned getRenderScale() const { return m_renderScale; }
     x86::reg32 getWidth() const     { return m_width; }
     x86::reg32 getHeight() const    { return m_height; }
 
@@ -56,6 +57,8 @@ private:
     x86::reg32      m_height;
     x86::reg32      m_depth;
     x86::reg32      m_colorPalette[256];
+    unsigned       m_renderScale = 1;
+    std::vector<x86::reg32> m_scaledPixels;
 };
 
 }

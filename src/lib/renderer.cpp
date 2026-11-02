@@ -1,4 +1,5 @@
 #include <lib/renderer.h>
+#include <cstring>
 #include <lib/mainthread.h>
 #include <lib/window.h>
 #include <lib/gamepad.h>
@@ -76,12 +77,14 @@ void Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
 #ifdef __APPLE__
     if (!SDL_IsMainThread()) return onMainThread([&] { setVideoMode(w, h, bpp); });
 #endif
+    const char* scale = SDL_getenv("NFS2SEA_RENDER_SCALE");
+    m_renderScale = scale && std::strcmp(scale, "2") == 0 ? 2 : (scale && std::strcmp(scale, "3") == 0 ? 3 : 1);
     m_width = w;
     m_height = h;
     m_depth = bpp;
     setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_width, m_height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_width*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
     clearCurrent();
     //glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, nullptr);
 }
@@ -196,6 +199,28 @@ void Renderer::uploadBuffer(x86::reg32 address)
     glBindTexture(GL_TEXTURE_2D, m_texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (m_renderScale > 1) {
+        const auto* bytes = &m_application->getMemory<x86::reg8>(address);
+        const auto* words = reinterpret_cast<const x86::reg16*>(bytes);
+        const unsigned width = m_width*m_renderScale;
+        m_scaledPixels.resize(size_t(width)*m_height*m_renderScale);
+        for (unsigned y=0; y<m_height; ++y) {
+            auto* row = m_scaledPixels.data()+size_t(y*m_renderScale)*width;
+            for (unsigned x=0; x<m_width; ++x) {
+                const unsigned i=y*m_width+x;
+                x86::reg32 color;
+                if (m_depth == 16) {
+                    const unsigned pixel=words[i];
+                    color = ((((pixel>>11)&31)*255/31)<<24) | ((((pixel>>5)&63)*255/63)<<16) | (((pixel&31)*255/31)<<8) | 255;
+                } else color=m_colorPalette[bytes[i]];
+                for (unsigned dx=0; dx<m_renderScale; ++dx) row[x*m_renderScale+dx]=color;
+            }
+            for (unsigned dy=1; dy<m_renderScale; ++dy)
+                std::memcpy(row+size_t(dy)*width,row,size_t(width)*sizeof(*row));
+        }
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,m_height*m_renderScale,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8,m_scaledPixels.data());
+        return;
+    }
     if (m_depth == 16)
     {
         //MemMap::fillDebugGraph(&m_application->getMemory<x86::reg16>(address) + m_width*2);

@@ -241,7 +241,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     m_frontTexture = m_renderer->m_texture;
     glGenTextures(1, &m_backTexture);
     glBindTexture(GL_TEXTURE_2D, m_backTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_width, m_renderer->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_BLEND);
@@ -252,7 +252,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 
     glGenRenderbuffers(1, &m_depthBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_width, m_renderer->m_height);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
 
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
@@ -373,7 +373,7 @@ void GlideRenderer::clear(x86::reg32 color)
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(m_clipRectangle[0], m_clipRectangle[1], m_clipRectangle[2], m_clipRectangle[3]);
+    glScissor(m_clipRectangle[0]*m_renderer->m_renderScale, m_clipRectangle[1]*m_renderer->m_renderScale, m_clipRectangle[2]*m_renderer->m_renderScale, m_clipRectangle[3]*m_renderer->m_renderScale);
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -434,9 +434,9 @@ void GlideRenderer::submitPending()
     if (m_vertexCount)
     {
         glEnable(GL_SCISSOR_TEST);
-        glScissor(m_clipRectangle[0], m_clipRectangle[1], m_clipRectangle[2], m_clipRectangle[3]);
+        glScissor(m_clipRectangle[0]*m_renderer->m_renderScale, m_clipRectangle[1]*m_renderer->m_renderScale, m_clipRectangle[2]*m_renderer->m_renderScale, m_clipRectangle[3]*m_renderer->m_renderScale);
         flush();
-        glViewport(0, 0, m_renderer->m_width, m_renderer->m_height);
+        glViewport(0, 0, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glOrtho(0, m_renderer->m_width, 0, m_renderer->m_height, 0, -65536.0f);
