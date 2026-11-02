@@ -1,3 +1,9 @@
+## Changes in 0.1.5
+
+- Improve keyboard selection responsiveness in the main menu by waking the main-thread pump immediately when graphics work is queued.
+- Keep timed event polling while idle and preserve the shutdown pump until worker resource destruction completes.
+- Extend the dispatch regression with 400 sequential main-thread callbacks. Local dispatch-only measurements improved from approximately 511 ms to 3 ms; this is not a game frame-rate benchmark.
+
 ## Changes in 0.1.4
 
 - Fix flickering and disappearing car panels by honoring the game's W-buffer depth mode, which uses reciprocal W rather than the unused Z-depth field.
