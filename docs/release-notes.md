@@ -2,6 +2,7 @@
 
 - Add Original, Enhanced 2×, and Enhanced 3× rendering choices to the launcher. Enhanced modes render geometry at higher resolution while retaining logical game coordinates and original artwork.
 - Add a remembered Fullscreen setting, Retina-resolution window output, and Option–Return to toggle fullscreen during play.
+- Restore game focus after entering or leaving fullscreen, including the initial macOS transition.
 - Preserve 4:3 proportions, HUD layout, and scaled mirror clipping. Keep software backgrounds aligned with high-resolution render targets.
 - Add 2× and 3× GPU checks for actual framebuffer dimensions, palettes, depth ordering, software backgrounds, and clipping.
 

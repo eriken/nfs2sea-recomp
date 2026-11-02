@@ -139,6 +139,13 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
             {
                 switch (event.type)
                 {
+                case SDL_EVENT_WINDOW_SHOWN:
+                case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                    onMainThread([&] {
+                        if (auto* target = SDL_GetWindowFromID(event.window.windowID)) SDL_RaiseWindow(target);
+                    });
+                    break;
                 case SDL_EVENT_QUIT:
                     result->message = WM_QUIT;
                     return 0;
