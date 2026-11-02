@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Generate the 3dfx executable translation locally from user-supplied files."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'disasm'))
+EXPECTED_EXE = '1155f0a49058509184584667ee7389803cacec024d00fce8be972b619c8574b0'
+EXPECTED_SOUND = '1847ad1970f6959f4cc406dc0f755b6d096a0bada4954a6e2da9a34543943e64'
+
+DATA_SEGMENTS = [(0x401004,0x401080),(0x405d30,0x405da0),(0x409e00,0x40a0a0),(0x40eae0,0x40eaf0),(0x411030,0x411040),(0x4119a0,0x411be0),(0x4131b0,0x4131c0),(0x414bb0,0x414d00),(0x419f50,0x419fe0),(0x41b7a0,0x41b8e0),(0x41fb54,0x41fb70),(0x436800,0x4368d0),(0x4495f0,0x449750),(0x462b90,0x462bf0),(0x4734c0,0x4734e0),(0x474550,0x474590),(0x477900,0x4779a0),(0x49aa15,0x49aa84),(0x4c2bb0,0x4c2f18)]
+DATA_SEGMENTS.append((0x42e240,0x42e310))
+DATA_SEGMENTS.append((0x475a80,0x475ad0))
+DATA_SEGMENTS.append((0x4c3300,0x4c3400))
+DATA_SEGMENTS.append((0x47b800,0x47b8b0))
+DATA_SEGMENTS.append((0x423340,0x423380))
+DATA_SEGMENTS.append((0x440430,0x440520))
+DATA_SEGMENTS.sort()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', required=True, type=Path, help='Original NFS2SEA.EXE (3dfx version)')
+    parser.add_argument('--sound-dll', required=True, type=Path, help='Original EACSND.DLL')
+    parser.add_argument('--output', type=Path, default=ROOT / 'generated')
+    args = parser.parse_args()
+    executable, sound_dll = args.exe.resolve(), args.sound_dll.resolve()
+    for path, expected in [(executable, EXPECTED_EXE), (sound_dll, EXPECTED_SOUND)]:
+        if not path.is_file():
+            parser.error(f'File not found: {path}')
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            parser.error(f'Unsupported revision: {path.name}. The current address map supports the documented September 1997 SE executable and sound DLL only.')
+    from disasm import disassembler, dll, pefile
+    from capstone import x86
+    output = args.output.resolve()
+    if output == ROOT or ROOT.is_relative_to(output):
+        parser.error('Choose a dedicated generated-output directory, not the repository or one of its parents.')
+    output.mkdir(parents=True, exist_ok=True)
+    previous_manifest = output / 'generation.json'
+    old_files = json.loads(previous_manifest.read_text()).get('files', []) if previous_manifest.exists() else []
+    previous_cwd = Path.cwd()
+    os.chdir(output)
+    try:
+        application = disassembler.disassemble('nfs2sea', str(executable), DATA_SEGMENTS, known_subroutines=[0x4925f4], split_instructions=[0x4981c2,0x4981f7,0x4a2af0])
+        # Recover callbacks stored as relocated immediate pointers, including entries
+        # hidden behind alignment padding that are never reached by a direct CALL.
+        pe = pefile.PE(str(executable))
+        relocations = {entry.rva for block in pe.DIRECTORY_ENTRY_BASERELOC for entry in block.entries if entry.type == 3}
+        callbacks = {0x4925f4, 0x43be30}
+        for routine in application.subroutines:
+            for instruction in routine.instructions:
+                if instruction.size and instruction.mnemonic in ('mov', 'push'):
+                    for operand in instruction.operands:
+                        if operand.type == x86.X86_OP_IMM and application.is_code_address(operand.imm):
+                            if instruction.address - pe.OPTIONAL_HEADER.ImageBase + instruction.imm_offset in relocations:
+                                callbacks.add(operand.imm)
+        instruction_addresses = {instruction.address for routine in application.subroutines for instruction in routine.instructions if instruction.size}
+        callbacks &= instruction_addresses
+        print('Discovered callback entries:', len(callbacks))
+        application.split_subroutines(sorted(callbacks))
+        eacsnd = disassembler.disassemble('eacsnd', str(sound_dll), type=dll.DLL, rebase_after=application)
+        application.write(thread_segments=[0x482335,0x4862ed,0x48186e,0x4228f6], dlls=[eacsnd])
+    finally:
+        os.chdir(previous_cwd)
+    generated = output / 'src/nfs2sea/disassembly'
+    files = sorted(str(p.relative_to(output)) for p in generated.iterdir() if p.suffix in ('.cpp', '.h'))
+    # Remove only stale source files listed by our own prior manifest.
+    for relative in old_files:
+        stale = (output / relative).resolve()
+        if relative not in files and stale.parent == generated.resolve() and stale.suffix in ('.cpp', '.h'):
+            stale.unlink(missing_ok=True)
+    previous_manifest.write_text(json.dumps({'target': 'nfs2sea', 'executable_sha256': EXPECTED_EXE, 'sound_sha256': EXPECTED_SOUND, 'files': files}, indent=2) + '\n')
+    print(f'Generated {len(files)} source files in {generated}. Keep these files local.')
+
+if __name__ == '__main__':
+    main()
