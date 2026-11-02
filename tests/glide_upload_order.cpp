@@ -5,6 +5,7 @@
 #include <SDL3/SDL_opengl.h>
 #include <vector>
 #include <cstdio>
+#include <cstring>
 
 namespace win32 {
 struct RendererTestAccess {
@@ -19,7 +20,7 @@ struct RendererTestAccess {
 struct Fixture : win32::WinApplication {
     Fixture() : WinApplication("render-order-test", 0x400000, {{nullptr, 0x400000, 16384}}) {}
 };
-int main() {
+int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return 1;
     int result = 0;
     {
@@ -34,6 +35,13 @@ int main() {
         glide.setColorFactor(1);
         glide.setAlphaFactor(1);
         glide.clear(0);
+        if (argc > 1 && std::strcmp(argv[1], "--lfb") == 0) {
+            // A CPU-written blue background must be applied before GPU geometry,
+            // including batches submitted early because of texture replacement.
+            const auto address = renderer.lock(1);
+            for (unsigned i=0; i<64*64; ++i) app.getMemory<x86::reg16>(address+i*2) = 0x001f;
+            renderer.unlock(1);
+        }
         auto quad = [&](float left, float right) {
             win32::GrVertex v[4] = {};
             for (auto& vertex : v) {
@@ -48,19 +56,52 @@ int main() {
             glide.drawTriangle(&v[1], &v[3], &v[2]);
         };
         std::vector<x86::reg32> red(64*64, 0xff0000ff), blue(64*64, 0x0000ffff);
-        glide.setTextureData(0, 8, red.data(), 2, 2, win32::TF_RGBA_8888);
-        glide.setTexture(0, 8);
-        quad(0, 32);
-        // Reuse the same emulated texture address before the pending frame swaps.
-        glide.setTextureData(0, 8, blue.data(), 2, 2, win32::TF_RGBA_8888);
-        glide.setTexture(0, 8);
-        quad(32, 64);
+        if (argc > 1 && std::strcmp(argv[1], "--palette") == 0) {
+            std::vector<x86::reg8> indices(64*64, 1);
+            // Upload indices before their palette, as the game does for cars.
+            glide.setTextureData(0, 8, indices.data(), 2, 2, win32::TF_PALETTE_8);
+            std::array<x86::reg32, 256> palette{};
+            palette[1] = 0xffff0000;
+            glide.setPalette(palette.data());
+            glide.setTexture(0, 8);
+            quad(0, 32);
+            palette[1] = 0xff0000ff;
+            glide.setPalette(palette.data());
+            // An existing bound texture must use the updated palette too.
+            quad(32, 64);
+        } else {
+            glide.setTextureData(0, 8, red.data(), 2, 2, win32::TF_RGBA_8888);
+            glide.setTexture(0, 8);
+            quad(0, 32);
+            glide.setTextureData(0, 8, blue.data(), 2, 2, win32::TF_RGBA_8888);
+            glide.setTexture(0, 8);
+            quad(32, 64);
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--clip") == 0) {
+            // The mirror's clear and geometry must not overwrite the main view.
+            glide.setTextureData(0, 8, red.data(), 2, 2, win32::TF_RGBA_8888);
+            glide.setTexture(0, 8);
+            quad(0, 64);
+            glide.setClipWindow(32, 16, 64, 48);
+            glide.clear(0x0000ff);
+            glide.setTextureData(0, 8, blue.data(), 2, 2, win32::TF_RGBA_8888);
+            glide.setTexture(0, 8);
+            quad(0, 64);
+            glide.setClipWindow(0, 0, 64, 64);
+        }
         glide.swap();
+        if (argc > 1 && std::strcmp(argv[1], "--backbuffer") == 0) glide.clear(0x0000ff);
         std::vector<unsigned char> pixels(64*64*4);
         win32::RendererTestAccess::read(renderer, pixels);
         const auto* left=&pixels[(32*64+16)*4];
         const auto* right=&pixels[(32*64+48)*4];
         std::printf("Left RGB: %u,%u,%u; right RGB: %u,%u,%u\n",left[0],left[1],left[2],right[0],right[1],right[2]);
+        if (argc > 1 && std::strcmp(argv[1], "--clip") == 0) {
+            for (unsigned y : {8u, 56u}) {
+                const auto* outside=&pixels[(y*64+48)*4];
+                if (!(outside[0]>240 && outside[1]<15 && outside[2]<15)) result=3;
+            }
+        }
         if (!(left[0]>240 && left[1]<15 && left[2]<15 && right[0]<15 && right[1]<15 && right[2]>240)) result=2;
     }
     SDL_Quit();

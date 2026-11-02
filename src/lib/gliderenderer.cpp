@@ -58,10 +58,12 @@ static const char g_glVertexShader[] = ""
 "attribute vec2 g_texCoord;"
 "attribute vec4 g_combine;"
 "attribute vec4 g_atlasInfo;"
+"attribute float g_paletteMode;"
 "varying vec3 v_texCoord;"
 "varying vec4 v_color;"
 "varying vec4 v_combine;"
 "varying vec4 v_atlasInfo;"
+"varying float v_paletteMode;"
 "uniform mat4 u_transform;"
 "void main()"
 "{"
@@ -69,6 +71,7 @@ static const char g_glVertexShader[] = ""
 "    v_combine = g_combine;"
 "    v_color = g_color;"
 "    v_atlasInfo = g_atlasInfo;"
+"    v_paletteMode = g_paletteMode;"
 "    gl_Position = u_transform * vec4(g_position, 1.0);"
 "}";
 
@@ -78,13 +81,21 @@ static const char g_glFragmentShader[] =
 "varying vec4 v_color;"
 "varying vec4 v_combine;"
 "varying vec4 v_atlasInfo;"
+"varying float v_paletteMode;"
 
 "uniform sampler2D u_texture;"
+"uniform sampler2D u_palette;"
 ""
 "vec4 getColor(vec2 coords)"
 "{"
 "    vec2 texCoords = (v_atlasInfo.pq + clamp(coords, 0.0, v_atlasInfo.t-1))/v_atlasInfo.s;"
-"    return texture2D(u_texture, texCoords);"
+"    vec4 texel = texture2D(u_texture, texCoords);"
+"    if (v_paletteMode > 0.5) {"
+"        float index = floor(texel.r * 255.0 + 0.5);"
+"        vec3 rgb = texture2D(u_palette, vec2((index + 0.5)/256.0, 0.5)).rgb;"
+"        return vec4(rgb, v_paletteMode > 1.5 ? texel.g : 1.0);"
+"    }"
+"    return texel;"
 "}"
 "void main()"
 "{"
@@ -117,6 +128,7 @@ struct GlVertex
     float       u, v;
     float       colorCombine, alphaCombine, texWrap, u2;
     float       atlasSize, width, offX, offY;
+    float       paletteMode;
 };
 
 static const x86::reg32 s_maxVertexCount = 32000;
@@ -131,6 +143,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     ,   m_alphaBlend(true)
     ,   m_blendFactors{{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO}}
 {
+    m_clipRectangle = {{0, 0, int(m_renderer->m_width), int(m_renderer->m_height)}};
     m_tmus[0] = new GlideTMU(s_atlasSize);
     //m_tmus[1] = new GlideTMU(s_atlasSize);
     onMainThread([&] {
@@ -209,6 +222,15 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glDrawBuffers);
 
     compileShaders();
+    glGenTextures(1, &m_paletteTexture);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, m_palette.data());
+    glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &m_atlas);
     glBindTexture(GL_TEXTURE_2D, m_atlas);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -216,6 +238,10 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, s_atlasSize, s_atlasSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    m_frontTexture = m_renderer->m_texture;
+    glGenTextures(1, &m_backTexture);
+    glBindTexture(GL_TEXTURE_2D, m_backTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_width, m_renderer->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_BLEND);
@@ -230,7 +256,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_depthBuffer);
     GLenum drawBuffers[1] = { GL_COLOR_ATTACHMENT0 };
     glDrawBuffers(1, drawBuffers);
@@ -251,6 +277,8 @@ GlideRenderer::~GlideRenderer()
         glDeleteRenderbuffers(1, &m_depthBuffer);
         glDeleteBuffers(1, &m_vertexBuffer);
         glDeleteTextures(1, &m_atlas);
+        glDeleteTextures(1, &m_backTexture);
+        glDeleteTextures(1, &m_paletteTexture);
         m_renderer->clearCurrent();
     });
 }
@@ -325,6 +353,11 @@ void GlideRenderer::compileShaders()
     m_attributes[2] = glGetAttribLocation(m_shaderProgram, "g_texCoord");
     m_attributes[3] = glGetAttribLocation(m_shaderProgram, "g_combine");
     m_attributes[4] = glGetAttribLocation(m_shaderProgram, "g_atlasInfo");
+    m_attributes[5] = glGetAttribLocation(m_shaderProgram, "g_paletteMode");
+    glUseProgram(m_shaderProgram);
+    glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
+    glUniform1i(glGetUniformLocation(m_shaderProgram, "u_palette"), 1);
+    glUseProgram(0);
     m_transform = glGetUniformLocation(m_shaderProgram, "u_transform");
     //glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
 }
@@ -338,7 +371,9 @@ void GlideRenderer::clear(x86::reg32 color)
     m_renderer->setCurrent();
     glDepthMask(true);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(m_clipRectangle[0], m_clipRectangle[1], m_clipRectangle[2], m_clipRectangle[3]);
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -348,7 +383,22 @@ void GlideRenderer::clear(x86::reg32 color)
 
 void GlideRenderer::render(x86::reg32 buffer)
 {
+    if (buffer != m_renderBuffer) submitPending();
+    m_renderBuffer = buffer;
     m_renderer->m_currentBuffer = buffer;
+}
+
+void GlideRenderer::setClipWindow(x86::reg32 minX, x86::reg32 minY, x86::reg32 maxX, x86::reg32 maxY)
+{
+    const auto left = std::min(minX, m_renderer->m_width);
+    const auto top = std::min(minY, m_renderer->m_height);
+    const auto right = std::max(left, std::min(maxX, m_renderer->m_width));
+    const auto bottom = std::max(top, std::min(maxY, m_renderer->m_height));
+    const std::array<int, 4> rectangle{{int(left), int(top), int(right-left), int(bottom-top)}};
+    if (rectangle == m_clipRectangle) return;
+    // Drain old geometry before changing the clip used by subsequent commands.
+    submitPending();
+    m_clipRectangle = rectangle;
 }
 
 void GlideRenderer::flush()
@@ -367,12 +417,23 @@ void GlideRenderer::submitPending()
 #ifdef __APPLE__
     if (!SDL_IsMainThread()) return onMainThread([&] { submitPending(); });
 #endif
-    if (!m_vertexCount) return;
+    if (!m_vertexCount && !m_renderer->m_pendingLfbBuffer) return;
     m_renderer->setCurrent();
+    // A staged CPU background belongs underneath all geometry, including
+    // batches submitted before swap because an atlas upload needs ordering.
+    if (m_renderer->m_pendingLfbBuffer) {
+        const auto displayed = m_renderer->m_texture;
+        m_renderer->m_texture = m_backTexture;
+        m_renderer->uploadBuffer(m_renderer->m_pendingLfbBuffer);
+        m_renderer->m_texture = displayed;
+        m_renderer->m_pendingLfbBuffer = 0;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
     if (m_vertexCount)
     {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(m_clipRectangle[0], m_clipRectangle[1], m_clipRectangle[2], m_clipRectangle[3]);
         flush();
         glViewport(0, 0, m_renderer->m_width, m_renderer->m_height);
         glMatrixMode(GL_PROJECTION);
@@ -384,6 +445,9 @@ void GlideRenderer::submitPending()
         float matrix[16];
         glGetFloatv(GL_PROJECTION_MATRIX, matrix);
         glUniformMatrix4fv(m_transform, 1, GL_FALSE, matrix);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_atlas);
         glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
         glBufferData(GL_ARRAY_BUFFER, sizeof(GlVertex)*m_vertexCount, m_vertices, GL_STREAM_DRAW);
@@ -397,6 +461,8 @@ void GlideRenderer::submitPending()
         glEnableVertexAttribArray(m_attributes[3]);
         glVertexAttribPointer(m_attributes[4], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*10));
         glEnableVertexAttribArray(m_attributes[4]);
+        glVertexAttribPointer(m_attributes[5], 1, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*14));
+        glEnableVertexAttribArray(m_attributes[5]);
         x86::reg32 first = 0;
         for (std::vector<DrawCall>::const_iterator it = m_drawCalls.begin(); it != m_drawCalls.end(); ++it)
         {
@@ -428,10 +494,6 @@ void GlideRenderer::swap()
     if (!SDL_IsMainThread()) return onMainThread([&] { swap(); });
 #endif
     m_renderer->setCurrent();
-    if (m_renderer->m_pendingLfbBuffer) {
-        m_renderer->uploadBuffer(m_renderer->m_pendingLfbBuffer);
-        m_renderer->m_pendingLfbBuffer = 0;
-    }
     static unsigned frameDiagnostics = 0;
     if (frameDiagnostics++ < 5) {
         size_t frontCount=0, backCount=0;
@@ -445,6 +507,8 @@ void GlideRenderer::swap()
     }
     m_renderer->clearCurrent();
     submitPending();
+    std::swap(m_frontTexture, m_backTexture);
+    m_renderer->m_texture = m_frontTexture;
     m_renderer->setCurrent();
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
     SDL_GL_SetSwapInterval(mode ? (int)(mode->refresh_rate / 60) : 1);
@@ -526,6 +590,26 @@ void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
     m_textureOffsetW = 256 >> (*info)->lod;
     m_textureOffsetX = (*info)->x;
     m_textureOffsetY = (*info)->y;
+    m_texturePaletteMode = float((*info)->paletteMode);
+}
+
+void GlideRenderer::setPalette(const x86::reg32* colors)
+{
+#ifdef __APPLE__
+    if (!SDL_IsMainThread()) return onMainThread([&] { setPalette(colors); });
+#endif
+    if (std::equal(m_palette.begin(), m_palette.end(), colors)) return;
+    // Palette changes affect existing index textures, but not already queued draws.
+    submitPending();
+    std::copy(colors, colors + 256, m_palette.begin());
+    std::array<x86::reg32, 256> rgba;
+    for (unsigned i=0; i<256; ++i) rgba[i] = (colors[i] << 8) | 0xff;
+    m_renderer->setCurrent();
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, rgba.data());
+    glActiveTexture(GL_TEXTURE0);
+    m_renderer->clearCurrent();
 }
 
 void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
@@ -549,6 +633,7 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
         m_tmus[tmu]->returnTextureSlot(*info);
     }
     *info = m_tmus[tmu]->reserveTextureSlot(largeMipmap);
+    (*info)->paletteMode = format == TF_PALETTE_8 ? 1 : (format == TF_ALPHA_PALETTE_88 ? 2 : 0);
 
     x86::reg32 x = (*info)->x;
     x86::reg32 y = (*info)->y;
@@ -562,6 +647,12 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
             textureData[i] = 0;
             switch(format)
             {
+            case TF_PALETTE_8:
+                textureData[i] = (x86::reg32(reinterpret_cast<const x86::reg8*>(data)[i]) << 24) | 0x00ff00ff;
+                break;
+            case TF_ALPHA_PALETTE_88:
+                textureData[i] = ((pixelData[i] & 255u) << 24) | ((pixelData[i] >> 8) << 16) | 0xff;
+                break;
             case TF_RGBA_8888:
                 textureData[i] = reinterpret_cast<const x86::reg32*>(data)[i];
                 break;
@@ -647,6 +738,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
     m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
+    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
     m_vertexCount++;
 
     m_vertices[m_vertexCount].x = screenCoordinate(b->x);
@@ -666,6 +758,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
     m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
+    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
     m_vertexCount++;
 
     m_vertices[m_vertexCount].x = screenCoordinate(c->x);
@@ -685,6 +778,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
     m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
+    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
     m_vertexCount++;
 
     NFS2_ASSERT(m_vertexCount < s_maxVertexCount);

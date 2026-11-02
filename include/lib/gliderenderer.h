@@ -17,6 +17,8 @@ enum TextureFormat
     TF_ARGB_1555,
     TF_ARGB_4444,
     TF_RGBA_8888,
+    TF_PALETTE_8,
+    TF_ALPHA_PALETTE_88,
 };
 
 enum AlphaBlend
@@ -64,6 +66,7 @@ public:
     void clear(x86::reg32 color);
     void swap();
     void render(x86::reg32 buffer);
+    void setClipWindow(x86::reg32 minX, x86::reg32 minY, x86::reg32 maxX, x86::reg32 maxY);
     x86::reg32 textureMemStart(x86::reg32 tmu);
     x86::reg32 textureMemEnd(x86::reg32 tmu);
     x86::reg32 getTextureMemSize(x86::reg32 tmu, x86::reg32 largeMipmapSize, TextureFormat format);
@@ -74,6 +77,7 @@ public:
     void setColorFactor(float colorFactor);
     void setAlphaFactor(float alphaFactor);
     void setTexture(x86::reg32 tmu, x86::reg32 address);
+    void setPalette(const x86::reg32* colors);
     void setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
                         x86::reg32 largeMipmap, x86::reg32 smallMimmap, TextureFormat format);
     void drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c);
@@ -93,7 +97,14 @@ private:
     unsigned int            m_vertexBuffer;
     unsigned int            m_shaderProgram;
     unsigned int            m_atlas;
-    int                     m_attributes[5];
+    unsigned int            m_frontTexture;
+    unsigned int            m_backTexture;
+    x86::reg32              m_renderBuffer = 1;
+    std::array<int, 4>      m_clipRectangle;
+    unsigned int            m_paletteTexture;
+    std::array<x86::reg32, 256> m_palette{};
+    float                   m_texturePaletteMode = 0;
+    int                     m_attributes[6];
     int                     m_transform;
     //int                     m_textureBind;
     x86::reg32              m_textureOffsetX;

@@ -13,6 +13,7 @@ struct GlTextureSlot
     x86::reg32      lod;
     x86::reg32      x;
     x86::reg32      y;
+    x86::reg32      paletteMode;
 };
 
 class GlideTMU

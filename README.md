@@ -116,7 +116,8 @@ check asset rejection and preservation of existing saves during data preparation
 
 The local graphics regression uses generated red/blue textures to verify that
 queued triangles retain their texture pixels when the same texture address is
-reused before a frame swap. It requires a graphical macOS session, and is also
+reused before a frame swap. It also checks late palette updates, clipped mirror
+clears and drawing, staged CPU backgrounds, and separate front/back buffers. It requires a graphical macOS session, and is also
 run by the macOS release pipeline:
 
 ```sh

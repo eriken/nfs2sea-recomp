@@ -1,3 +1,10 @@
+## Changes in 0.1.3
+
+- Restore car paint colors with palette lookup during rendering, including palettes uploaded after their indexed textures.
+- Fix the blue main view at race start by honoring the rear-view mirror's clip rectangle for clears and drawing.
+- Keep the displayed and next-frame buffers separate, and apply staged CPU backgrounds before early geometry submissions.
+- Add graphics regressions for late palette updates, mirror clipping on both axes, background uploads, and frame-buffer isolation. These tests contain no game material.
+
 ## Changes in 0.1.2
 
 - Fix corrupted Audio, Controls, and Graphics options screens by preserving draw order when textures are replaced within a frame.

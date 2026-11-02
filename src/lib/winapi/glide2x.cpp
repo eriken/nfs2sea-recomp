@@ -19,7 +19,6 @@ namespace win32 { namespace glide2x
 
 static Renderer* s_renderer;
 static GlideRenderer* s_glideRenderer;
-static x86::reg32 s_palette[256] = {};
 
 static const x86::reg32 GR_FOG_TABLE_SIZE   = 64;
 static const x86::reg32 MAX_NUM_SST         = 4;
@@ -301,7 +300,7 @@ typedef x86::reg32 GrTextureFormat_t;
 //static const GrTextureFormat_t GR_TEXFMT_ALPHA_8            = 0x2; /* (0..0xFF) alpha     */
 //static const GrTextureFormat_t GR_TEXFMT_INTENSITY_8        = 0x3; /* (0..0xFF) intensity */
 //static const GrTextureFormat_t GR_TEXFMT_ALPHA_INTENSITY_44 = 0x4;
-//static const GrTextureFormat_t GR_TEXFMT_P_8                = 0x5; /* 8-bit palette */
+static const GrTextureFormat_t GR_TEXFMT_P_8                = 0x5; /* 8-bit palette */
 //static const GrTextureFormat_t GR_TEXFMT_RSVD0              = 0x6;
 //static const GrTextureFormat_t GR_TEXFMT_RSVD1              = 0x7;
 //static const GrTextureFormat_t GR_TEXFMT_16BIT              = 0x8;
@@ -311,7 +310,7 @@ static const GrTextureFormat_t GR_TEXFMT_RGB_565            = 0xa;
 static const GrTextureFormat_t GR_TEXFMT_ARGB_1555          = 0xb;
 static const GrTextureFormat_t GR_TEXFMT_ARGB_4444          = 0xc;
 //static const GrTextureFormat_t GR_TEXFMT_ALPHA_INTENSITY_88 = 0xd;
-//static const GrTextureFormat_t GR_TEXFMT_AP_88              = 0xe; /* 8-bit alpha 8-bit palette */
+static const GrTextureFormat_t GR_TEXFMT_AP_88              = 0xe; /* 8-bit alpha 8-bit palette */
 //static const GrTextureFormat_t GR_TEXFMT_RSVD2              = 0xf;
 
 struct GrTexInfo
@@ -567,7 +566,11 @@ static void grTexDownloadTable(WinApplication* app, x86::CPU& cpu, GrChipID_t tm
     NFS2_USE(cpu);
     NFS2_ASSERT(tmu == 0);
     NFS2_ASSERT(type == 2);
-    std::memcpy(s_palette, data, sizeof(s_palette));
+    std::array<x86::reg32, 256> colors;
+    std::memcpy(colors.data(), data, sizeof(colors));
+    app->unlockContext(cpu);
+    s_glideRenderer->setPalette(colors.data());
+    app->lockContext(cpu);
 }
 
 static void grRenderBuffer(WinApplication* app, x86::CPU& cpu, GrBuffer_t buffer)
@@ -605,13 +608,9 @@ static x86::reg32 grSstIsBusy(WinApplication* app, x86::CPU& cpu)
 static void grClipWindow(WinApplication* app, x86::CPU& cpu,
                          x86::reg32 minX, x86::reg32 minY, x86::reg32 maxX, x86::reg32 maxY)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(minX);
-    NFS2_USE(minY);
-    NFS2_USE(maxX);
-    NFS2_USE(maxY);
-    //NFS2_ASSERT(false);
+    app->unlockContext(cpu);
+    s_glideRenderer->setClipWindow(minX, minY, maxX, maxY);
+    app->lockContext(cpu);
 }
 
 static void grColorCombine(WinApplication* app, x86::CPU& cpu,
@@ -985,6 +984,11 @@ static void grTexDownloadMipMap(WinApplication* app, x86::CPU& cpu, GrChipID_t t
         s_glideRenderer->setTextureData(tmu, startAddress, &app->getMemory<const void>(info ->data),
                                         info->largeLod, info->smallLod, TF_ARGB_4444);
     }
+    else if (info->format == GR_TEXFMT_P_8 || info->format == GR_TEXFMT_AP_88)
+    {
+        s_glideRenderer->setTextureData(tmu, startAddress, &app->getMemory<const void>(info->data),
+            info->largeLod, info->smallLod, info->format == GR_TEXFMT_P_8 ? TF_PALETTE_8 : TF_ALPHA_PALETTE_88);
+    }
     else
     {
         const x86::reg32 format = info->format;
@@ -1008,12 +1012,6 @@ static void grTexDownloadMipMap(WinApplication* app, x86::CPU& cpu, GrChipID_t t
             case 2: a=value; break;
             case 3: r=g=b=value; break;
             case 4: r=g=b=(value&15)*17; a=(value>>4)*17; break;
-            case 5: case 14: {
-                unsigned color=s_palette[value&255];
-                r=(color>>16)&255; g=(color>>8)&255; b=color&255;
-                if (format==14) a=value>>8;
-                break;
-            }
             case 13: r=g=b=value&255; a=value>>8; break;
             default: SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Unsupported Glide texture format 0x%x", format); NFS2_ASSERT(false);
             }
