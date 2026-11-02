@@ -34,7 +34,7 @@ def package(build, sdl, version, build_id, destination):
     for name in ('include', 'disasm', 'tools'):
         if name == 'tools':
             (source / name).mkdir()
-            for file in ('generate.py', 'prepare_game_data.py'):
+            for file in ('generate.py', 'prepare_game_data.py', 'convert_disc_icon.py'):
                 shutil.copy2(ROOT / name / file, source / name / file)
         else:
             shutil.copytree(ROOT / name, source / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
@@ -60,13 +60,24 @@ def package(build, sdl, version, build_id, destination):
     generator = runpy.run_path(str(ROOT / 'tools/generate.py'))
     (resources / 'release.json').write_text(json.dumps({'version': version, 'build_id': build_id,
         'executable_sha256': generator['EXPECTED_EXE'], 'sound_sha256': generator['EXPECTED_SOUND']}, indent=2) + '\n')
+    icon_work = folder / 'icon-build'
+    run(['/usr/bin/xcrun', 'swift', ROOT / 'launcher/MakeIcon.swift', icon_work])
+    iconset = icon_work / 'Launcher.iconset'
+    iconset.mkdir()
+    for size in (16,32,128,256,512):
+        shutil.copy2(icon_work / (str(size)+'.png'), iconset / ('icon_%dx%d.png' % (size,size)))
+        shutil.copy2(icon_work / (str(size*2)+'.png'), iconset / ('icon_%dx%d@2x.png' % (size,size)))
+    run(['/usr/bin/iconutil', '-c', 'icns', iconset, '-o', resources / 'Launcher.icns'])
+    shutil.copy2(icon_work / '512.png', resources / 'Launcher.png')
+    run(['/usr/bin/sips', '-s', 'format', 'bmp', icon_work / '256.png', '--out', resources / 'Launcher.bmp'])
+    shutil.rmtree(icon_work)
     executable = contents / 'MacOS/NFS2SEALauncher'
     run(['/usr/bin/xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', '-O',
          '-target', 'arm64-apple-macos15.0', '-framework', 'SwiftUI', '-framework', 'AppKit',
          ROOT / 'launcher/Launcher.swift', '-o', executable])
     info = {'CFBundleName': 'NFS II SE Launcher', 'CFBundleDisplayName': 'NFS II SE Launcher',
             'CFBundleIdentifier': 'io.github.eriken.nfs2sea-launcher', 'CFBundleExecutable': 'NFS2SEALauncher',
-            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1',
+            'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'Launcher.icns', 'CFBundleVersion': '1',
             'CFBundleShortVersionString': version.removeprefix('v').split('-')[0],
             'LSMinimumSystemVersion': '15.0', 'NSHighResolutionCapable': True}
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))

@@ -78,6 +78,12 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         }
         SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (created) {
+            if (const char* iconPath = SDL_getenv("NFS2SEA_ICON")) {
+                if (auto* icon = SDL_LoadBMP(iconPath)) {
+                    SDL_SetWindowIcon(created, icon);
+                    SDL_DestroySurface(icon);
+                }
+            }
             const char* fullscreen = SDL_getenv("NFS2SEA_FULLSCREEN");
             if (fullscreen && std::strcmp(fullscreen, "1") == 0) SDL_SetWindowFullscreen(created, true);
             SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");

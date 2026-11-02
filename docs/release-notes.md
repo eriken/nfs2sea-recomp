@@ -1,3 +1,10 @@
+## Unreleased
+
+- Use the original icon from the user’s ISO for the launcher header and both running apps’ Dock icons. Keep game artwork in the private installation cache.
+- Draw a separate fallback icon during packaging for Finder and before disc import.
+- Correct legacy icon opacity while retaining transparent backgrounds, and add conversion regression tests.
+- Audit packaged artwork to reject original disc icons and unexpected image files.
+
 ## Changes in 0.2.0
 
 - Add Original, Enhanced 2×, and Enhanced 3× rendering choices to the launcher. Enhanced modes render geometry at higher resolution while retaining logical game coordinates and original artwork.

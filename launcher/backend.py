@@ -73,6 +73,15 @@ def prepare(iso, resources, cache_root, log):
         executable, sound = find(mount, 'NFS2SEA.EXE'), find(mount, 'EACSND.DLL')
         if digest(executable) != configuration['executable_sha256'] or digest(sound) != configuration['sound_sha256']:
             raise RuntimeError('This ISO contains an unsupported game revision. Use the supported September 1997 Need for Speed II SE disc.')
+        # Original artwork is extracted only from the user's private disc.
+        icons = [item for item in mount.iterdir() if item.name.casefold() == 'nfs2sea.ico']
+        if icons:
+            shutil.copy2(icons[0], directory / 'Game.ico')
+            try:
+                run([sys.executable, source / 'tools/convert_disc_icon.py', '--ico', directory / 'Game.ico',
+                     '--output', directory], log, env)
+            except (OSError, subprocess.CalledProcessError) as error:
+                print('Optional disc icon conversion failed: ' + str(error), file=log)
         status('Preparing the accelerated game from your ISO…')
         run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
              '--output', directory / 'generated'], log, env)
@@ -132,8 +141,12 @@ def main():
             if args.prepare_only:
                 status('Your game is ready.')
                 return 0
+            icon = directory / 'Game.png'
+            if icon.is_file():
+                print('ICON: ' + str(icon), flush=True)
             status('Running Need for Speed II SE…')
             game_env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(args.render_scale), NFS2SEA_FULLSCREEN="1" if args.fullscreen else "0")
+            game_env['NFS2SEA_ICON'] = str(directory / 'Game.bmp') if (directory / 'Game.bmp').is_file() else str(args.resources.resolve() / 'Launcher.bmp')
             result = subprocess.run([str(directory / 'bin/nfs2sea'), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)
             if result.returncode:
                 raise RuntimeError('The game quit unexpectedly. Open the log for details.')

@@ -23,3 +23,8 @@ Need for Speed II SE and its original executable, sound, graphics, disc data,
 and other game material are not licensed by this repository. They are supplied
 locally by the user and are excluded from this repository, along with the
 machine-generated executable translation.
+
+The original `NFS2SEA.ICO` is extracted from the user’s disc into the private
+installation cache for running-app icons. It is not included in source or release
+packages. The packaged fallback icon is drawn by `launcher/MakeIcon.swift` and
+contains no copied game artwork.

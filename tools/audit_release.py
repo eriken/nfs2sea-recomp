@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import zipfile
 
-FORBIDDEN = {'.iso', '.exe', '.dll', '.qfs', '.fsh', '.viv', '.bnk', '.mus', '.asf', '.dat', '.eng', '.fre', '.ger'}
+FORBIDDEN = {'.ico', '.iso', '.exe', '.dll', '.qfs', '.fsh', '.viv', '.bnk', '.mus', '.asf', '.dat', '.eng', '.fre', '.ger'}
 ALLOWED_NATIVE = {'Contents/MacOS/NFS2SEALauncher', 'Contents/Frameworks/libSDL3.0.dylib',
                   'Contents/Resources/Python/capstone/lib/libcapstone.dylib', 'Contents/Resources/Runtime/libnfs_core.a'}
 MAGIC = (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'!<arch>\n')
@@ -30,6 +30,9 @@ def audit(folder):
             raise ValueError('Game-derived content in release: ' + name)
         if path.suffix in {'.cpp', '.h'} and re.search(rb'Application::s_[A-Za-z_]+Segment\s*\[', data):
             raise ValueError('Embedded game executable segment: ' + name)
+        if path.suffix.lower() in {'.png', '.bmp', '.icns'} and str(path.relative_to(app)) not in {
+            'Contents/Resources/Launcher.png', 'Contents/Resources/Launcher.bmp', 'Contents/Resources/Launcher.icns'}:
+            raise ValueError('Unexpected artwork in release: ' + name)
         if data.startswith(b'MZ'):
             raise ValueError('Windows executable in release: ' + name)
         if data.startswith(MAGIC):

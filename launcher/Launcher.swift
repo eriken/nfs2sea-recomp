@@ -9,11 +9,16 @@ final class LauncherModel: ObservableObject {
     @Published var status = "Choose your game disc image to begin."
     @Published var error: String?
     @Published var needsTools = false
+    @Published var gameIcon: NSImage?
 
     let library = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("NFS2SEA", isDirectory: true)
 
     init() {
+        if let path = UserDefaults.standard.string(forKey: "gameIconPath"), let image = NSImage(contentsOfFile: path) {
+            gameIcon = image
+            NSApp.applicationIconImage = image
+        }
         if let path = UserDefaults.standard.string(forKey: "lastISO"), FileManager.default.fileExists(atPath: path) {
             iso = URL(fileURLWithPath: path)
             status = "Ready to launch."
@@ -79,6 +84,11 @@ final class LauncherModel: ObservableObject {
                         let line = String(pending[..<newline])
                         pending.removeSubrange(...newline)
                         await MainActor.run {
+                            if line.hasPrefix("ICON: "), let image = NSImage(contentsOfFile: String(line.dropFirst(6))) {
+                                self.gameIcon = image
+                                NSApp.applicationIconImage = image
+                                UserDefaults.standard.set(String(line.dropFirst(6)), forKey: "gameIconPath")
+                            }
                             if line.hasPrefix("STATUS: ") {
                                 self.status = String(line.dropFirst(8))
                                 if self.status == "Running Need for Speed II SE…" { NSApp.hide(nil) }
@@ -124,7 +134,11 @@ struct LauncherView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 14) {
-                Image(systemName: "car.side.fill").font(.system(size: 36)).foregroundStyle(.orange)
+                if let icon = model.gameIcon {
+                    Image(nsImage: icon).resizable().interpolation(.none).scaledToFit().frame(width: 56, height: 56)
+                } else if let url = Bundle.main.url(forResource: "Launcher", withExtension: "png"), let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image).resizable().scaledToFit().frame(width: 56, height: 56)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Need for Speed II SE").font(.title2.bold())
                     Text("3dfx · Apple Silicon").foregroundStyle(.secondary)
