@@ -4,6 +4,7 @@
 #include <utility>
 #include <atomic>
 #include <thread>
+#include <memory>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -17,11 +18,17 @@ template<class F> auto onMainThread(F&& fn) -> decltype(fn())
 #ifdef __APPLE__
     if (!SDL_IsMainThread()) {
         using R = decltype(fn());
-        std::packaged_task<R()> task(std::forward<F>(fn));
-        auto result = task.get_future();
+        using Task = std::packaged_task<R()>;
+        auto task = std::make_shared<Task>(std::forward<F>(fn));
+        auto result = task->get_future();
+        // The callback keeps ownership through operator() returning, even if
+        // the worker receives the result and releases its own reference first.
+        auto queued = new std::shared_ptr<Task>(task);
         if (!SDL_RunOnMainThread([](void* p) {
-            (*static_cast<std::packaged_task<R()>*>(p))();
-        }, &task, false)) {
+            std::unique_ptr<std::shared_ptr<Task>> owner(static_cast<std::shared_ptr<Task>*>(p));
+            (**owner)();
+        }, queued, false)) {
+            delete queued;
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Main thread dispatch failed: %s", SDL_GetError());
             std::abort();
         }

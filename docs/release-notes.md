@@ -1,6 +1,7 @@
-## Changes in 0.1.5
+## Changes in 0.1.6
 
 - Improve keyboard selection responsiveness in the main menu by waking the main-thread pump immediately when graphics work is queued.
+- Retain queued callbacks until they have fully returned, including during shutdown.
 - Keep timed event polling while idle and preserve the shutdown pump until worker resource destruction completes.
 - Extend the dispatch regression with 400 sequential main-thread callbacks. Local dispatch-only measurements improved from approximately 511 ms to 3 ms; this is not a game frame-rate benchmark.
 
