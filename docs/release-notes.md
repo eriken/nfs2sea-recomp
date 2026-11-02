@@ -1,3 +1,8 @@
+## Changes in 0.1.2
+
+- Fix corrupted Audio, Controls, and Graphics options screens by preserving draw order when textures are replaced within a frame.
+- Add a GPU regression test that renders two colors through a reused texture address; release builds run it without any game files.
+
 ## Changes in 0.1.1
 
 - The game takes focus when launched; the launcher hides until the game closes.

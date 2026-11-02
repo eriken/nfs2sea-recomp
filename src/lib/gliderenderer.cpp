@@ -334,6 +334,7 @@ void GlideRenderer::clear(x86::reg32 color)
 #ifdef __APPLE__
     if (!SDL_IsMainThread()) return onMainThread([&] { clear(color); });
 #endif
+    submitPending();
     m_renderer->setCurrent();
     glDepthMask(true);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
@@ -361,31 +362,15 @@ void GlideRenderer::flush()
     m_drawCalls.push_back(dcall);
 }
 
-void GlideRenderer::swap()
+void GlideRenderer::submitPending()
 {
 #ifdef __APPLE__
-    if (!SDL_IsMainThread()) return onMainThread([&] { swap(); });
+    if (!SDL_IsMainThread()) return onMainThread([&] { submitPending(); });
 #endif
+    if (!m_vertexCount) return;
     m_renderer->setCurrent();
-    if (m_renderer->m_pendingLfbBuffer) {
-        m_renderer->uploadBuffer(m_renderer->m_pendingLfbBuffer);
-        m_renderer->m_pendingLfbBuffer = 0;
-    }
-    static unsigned frameDiagnostics = 0;
-    if (frameDiagnostics++ < 5) {
-        size_t frontCount=0, backCount=0;
-        const auto* front=&m_renderer->m_application->getMemory<x86::reg8>(m_renderer->getFrontBuffer());
-        const auto* back=&m_renderer->m_application->getMemory<x86::reg8>(m_renderer->getBackBuffer());
-        for (size_t i=0; i<size_t(m_renderer->m_width)*m_renderer->m_height*2; i+=17) {
-            frontCount += front[i] != 0;
-            backCount += back[i] != 0;
-        }
-        SDL_Log("Glide frame diagnostics: vertices=%u front nonzero=%zu back nonzero=%zu", m_vertexCount, frontCount, backCount);
-    }
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
-    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
-    SDL_GL_SetSwapInterval(mode ? (int)(mode->refresh_rate / 60) : 1);
     if (m_vertexCount)
     {
         flush();
@@ -430,6 +415,39 @@ void GlideRenderer::swap()
         }
         m_drawCalls.clear();
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glUseProgram(0);
+    glFlush();
+    m_vertexCount = 0;
+    m_renderer->clearCurrent();
+}
+
+void GlideRenderer::swap()
+{
+#ifdef __APPLE__
+    if (!SDL_IsMainThread()) return onMainThread([&] { swap(); });
+#endif
+    m_renderer->setCurrent();
+    if (m_renderer->m_pendingLfbBuffer) {
+        m_renderer->uploadBuffer(m_renderer->m_pendingLfbBuffer);
+        m_renderer->m_pendingLfbBuffer = 0;
+    }
+    static unsigned frameDiagnostics = 0;
+    if (frameDiagnostics++ < 5) {
+        size_t frontCount=0, backCount=0;
+        const auto* front=&m_renderer->m_application->getMemory<x86::reg8>(m_renderer->getFrontBuffer());
+        const auto* back=&m_renderer->m_application->getMemory<x86::reg8>(m_renderer->getBackBuffer());
+        for (size_t i=0; i<size_t(m_renderer->m_width)*m_renderer->m_height*2; i+=17) {
+            frontCount += front[i] != 0;
+            backCount += back[i] != 0;
+        }
+        SDL_Log("Glide frame diagnostics: vertices=%u front nonzero=%zu back nonzero=%zu", m_vertexCount, frontCount, backCount);
+    }
+    m_renderer->clearCurrent();
+    submitPending();
+    m_renderer->setCurrent();
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+    SDL_GL_SetSwapInterval(mode ? (int)(mode->refresh_rate / 60) : 1);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glUseProgram(0);
     glFlush();
@@ -520,6 +538,9 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
     x86::reg32 largeMipmapSize = 256 >> largeMipmap;
     x86::reg32 smallMipmapSize = 256 >> smallMipmap;
 
+    // Preserve draw/upload order before reusing any atlas region. Earlier
+    // triangles must sample the old pixels, even when no frame has swapped yet.
+    submitPending();
     m_renderer->setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_atlas);
     GlTextureSlot** info = m_tmus[tmu]->getTextureInfo(address);

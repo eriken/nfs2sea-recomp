@@ -39,7 +39,7 @@ def main():
     run(['cmake', '--install', work / 'sdl-build'])
     # Compile only handwritten runtime code. No game file is supplied to this build.
     runtime = work / 'runtime'
-    run(['cmake', '-S', ROOT, '-B', runtime, '-DBUILD_GAME=OFF', '-DCMAKE_BUILD_TYPE=Release',
+    run(['cmake', '-S', ROOT, '-B', runtime, '-DBUILD_GAME=OFF', '-DBUILD_GRAPHICS_TESTS=ON', '-DCMAKE_BUILD_TYPE=Release',
          '-DCMAKE_OSX_ARCHITECTURES=arm64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0',
          '-DCMAKE_PREFIX_PATH=' + str(sdl_prefix)])
     run(['cmake', '--build', runtime, '--parallel', '4'])

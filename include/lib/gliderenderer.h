@@ -79,6 +79,7 @@ public:
     void drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c);
 
 private:
+    void submitPending();
     void compileShaders();
     void flush();
 

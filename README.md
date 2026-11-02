@@ -113,3 +113,14 @@ ctest --test-dir build-runtime --output-on-failure
 The shutdown regression keeps the macOS event pump alive until worker-local
 resource destructors complete their main-thread callbacks. Source-workflow tests
 check asset rejection and preservation of existing saves during data preparation.
+
+The local graphics regression uses generated red/blue textures to verify that
+queued triangles retain their texture pixels when the same texture address is
+reused before a frame swap. It requires a graphical macOS session, and is also
+run by the macOS release pipeline:
+
+```sh
+cmake -S . -B build-runtime -DBUILD_GAME=OFF -DBUILD_GRAPHICS_TESTS=ON
+cmake --build build-runtime --parallel 4
+ctest --test-dir build-runtime --output-on-failure
+```

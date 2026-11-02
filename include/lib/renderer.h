@@ -17,6 +17,7 @@ class GlideRenderer;
 class Renderer: public GenericResource
 {
     friend class GlideRenderer;
+    friend struct RendererTestAccess;
 public:
     Renderer(WinApplication* application, Window* window);
     ~Renderer();

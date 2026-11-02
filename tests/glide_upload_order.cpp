@@ -1,0 +1,68 @@
+#include <lib/winapp.h>
+#include <lib/window.h>
+#include <lib/renderer.h>
+#include <lib/gliderenderer.h>
+#include <SDL3/SDL_opengl.h>
+#include <vector>
+#include <cstdio>
+
+namespace win32 {
+struct RendererTestAccess {
+    static void read(Renderer& r, std::vector<unsigned char>& pixels) {
+        r.setCurrent();
+        glBindTexture(GL_TEXTURE_2D, r.m_texture);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        r.clearCurrent();
+    }
+};
+}
+struct Fixture : win32::WinApplication {
+    Fixture() : WinApplication("render-order-test", 0x400000, {{nullptr, 0x400000, 16384}}) {}
+};
+int main() {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return 1;
+    int result = 0;
+    {
+        Fixture app;
+        win32::Window window("Rendering regression test", 0, 0, 64, 64);
+        win32::Renderer renderer(&app, &window);
+        renderer.setVideoMode(64, 64, 16);
+        win32::GlideRenderer glide(&renderer);
+        glide.setZTest(false);
+        glide.setZWrite(false);
+        glide.setBlendFactors({{GL_ONE, GL_ZERO, GL_ONE, GL_ZERO}});
+        glide.setColorFactor(1);
+        glide.setAlphaFactor(1);
+        glide.clear(0);
+        auto quad = [&](float left, float right) {
+            win32::GrVertex v[4] = {};
+            for (auto& vertex : v) {
+                vertex.r=vertex.g=vertex.b=vertex.a=255;
+                vertex.oow=1;
+            }
+            v[0].x=left; v[0].y=0;
+            v[1].x=right; v[1].y=0;
+            v[2].x=left; v[2].y=64;
+            v[3].x=right; v[3].y=64;
+            glide.drawTriangle(&v[0], &v[1], &v[2]);
+            glide.drawTriangle(&v[1], &v[3], &v[2]);
+        };
+        std::vector<x86::reg32> red(64*64, 0xff0000ff), blue(64*64, 0x0000ffff);
+        glide.setTextureData(0, 8, red.data(), 2, 2, win32::TF_RGBA_8888);
+        glide.setTexture(0, 8);
+        quad(0, 32);
+        // Reuse the same emulated texture address before the pending frame swaps.
+        glide.setTextureData(0, 8, blue.data(), 2, 2, win32::TF_RGBA_8888);
+        glide.setTexture(0, 8);
+        quad(32, 64);
+        glide.swap();
+        std::vector<unsigned char> pixels(64*64*4);
+        win32::RendererTestAccess::read(renderer, pixels);
+        const auto* left=&pixels[(32*64+16)*4];
+        const auto* right=&pixels[(32*64+48)*4];
+        std::printf("Left RGB: %u,%u,%u; right RGB: %u,%u,%u\n",left[0],left[1],left[2],right[0],right[1],right[2]);
+        if (!(left[0]>240 && left[1]<15 && left[2]<15 && right[0]<15 && right[1]<15 && right[2]>240)) result=2;
+    }
+    SDL_Quit();
+    return result;
+}
