@@ -1,6 +1,7 @@
 ## Changes in 0.1.2
 
 - Fix corrupted Audio, Controls, and Graphics options screens by preserving draw order when textures are replaced within a frame.
+- Restore the startup loading logo, which was affected by the same texture-ordering issue (confirmed in local testing).
 - Add a GPU regression test that renders two colors through a reused texture address; release builds run it without any game files.
 
 ## Changes in 0.1.1
