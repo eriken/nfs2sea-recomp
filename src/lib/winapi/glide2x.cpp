@@ -729,8 +729,7 @@ static void grDepthBufferMode(WinApplication* app, x86::CPU& cpu, GrDepthBufferM
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(mode);
-    //NFS2_ASSERT(mode == GR_DEPTHBUFFER_ZBUFFER);
+    s_glideRenderer->setDepthMode(mode);
 }
 
 static void grDepthBufferFunction(WinApplication* app, x86::CPU& cpu, GrCmpFnc_t function)

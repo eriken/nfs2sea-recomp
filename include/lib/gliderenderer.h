@@ -51,6 +51,7 @@ struct GlVertex;
 struct DrawCall
 {
     x86::reg32 lastTriangle;
+    bool depthEnabled;
     bool zTest;
     bool zBuffer;
     bool alphaBlend;
@@ -70,6 +71,7 @@ public:
     x86::reg32 textureMemStart(x86::reg32 tmu);
     x86::reg32 textureMemEnd(x86::reg32 tmu);
     x86::reg32 getTextureMemSize(x86::reg32 tmu, x86::reg32 largeMipmapSize, TextureFormat format);
+    void setDepthMode(x86::reg32 mode);
     void setZWrite(bool enable);
     void setZTest(bool enable);
     void setAlphaBlendDst(AlphaBlend method);
@@ -112,6 +114,7 @@ private:
     x86::reg32              m_textureOffsetW;
     float                   m_colorFactor;
     float                   m_alphaFactor;
+    x86::reg32              m_depthMode = 0;
     bool                    m_zBuffer;
     bool                    m_zTest;
     bool                    m_alphaBlend;

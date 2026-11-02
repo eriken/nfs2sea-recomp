@@ -1,3 +1,9 @@
+## Changes in 0.1.4
+
+- Fix flickering and disappearing car panels by honoring the game's W-buffer depth mode, which uses reciprocal W rather than the unused Z-depth field.
+- Use a 24-bit host depth buffer and preserve disabled, Z-buffer, and W-buffer state across queued draw batches.
+- Add overlapping-surface regressions in both W-depth draw orders and a separate Z-depth check. Existing palette, mirror, background, frame-buffer, texture-ordering, and shutdown tests remain enabled.
+
 ## Changes in 0.1.3
 
 - Restore car paint colors with palette lookup during rendering, including palettes uploaded after their indexed textures.

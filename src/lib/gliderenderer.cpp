@@ -252,7 +252,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 
     glGenRenderbuffers(1, &m_depthBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, m_renderer->m_width, m_renderer->m_height);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_width, m_renderer->m_height);
 
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
@@ -404,6 +404,7 @@ void GlideRenderer::setClipWindow(x86::reg32 minX, x86::reg32 minY, x86::reg32 m
 void GlideRenderer::flush()
 {
     DrawCall dcall;
+    dcall.depthEnabled = m_depthMode != 0;
     dcall.zTest = m_zTest;
     dcall.zBuffer = m_zBuffer;
     dcall.alphaBlend = m_alphaBlend;
@@ -466,9 +467,10 @@ void GlideRenderer::submitPending()
         x86::reg32 first = 0;
         for (std::vector<DrawCall>::const_iterator it = m_drawCalls.begin(); it != m_drawCalls.end(); ++it)
         {
-            if (it->zTest)
+            if (it->depthEnabled)
             {
                 glEnable(GL_DEPTH_TEST);
+                glDepthFunc(it->zTest ? GL_LEQUAL : GL_ALWAYS);
             }
             else
             {
@@ -536,6 +538,17 @@ x86::reg32 GlideRenderer::textureMemEnd(x86::reg32 tmu)
 x86::reg32 GlideRenderer::getTextureMemSize(x86::reg32 /*largeMipmapSize*/, x86::reg32 /*smallMipmapSize*/, TextureFormat /*format*/)
 {
     return sizeof(GlTextureSlot*);
+}
+
+void GlideRenderer::setDepthMode(x86::reg32 mode)
+{
+    NFS2_ASSERT(mode <= 4);
+    if (mode != m_depthMode) {
+        flush();
+        m_depthMode = mode;
+        static unsigned diagnostics = 0;
+        if (diagnostics++ < 8) SDL_Log("Glide depth mode: %u", mode);
+    }
 }
 
 void GlideRenderer::setZWrite(bool enable)
@@ -717,13 +730,19 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     if (vertexDiagnostics++ < 4) SDL_Log("Glide triangle: pos=(%f,%f,%f) rgba=(%f,%f,%f,%f) oow=%f tex=(%f,%f) combine=(%f,%f) atlas=%u,%u,%u", a->x,a->y,a->ooz,a->r,a->g,a->b,a->a,a->oow,a->tmuvtx[0].sow,a->tmuvtx[0].tow,m_colorFactor,m_alphaFactor,m_textureOffsetX,m_textureOffsetY,m_textureOffsetW);
     // Glide limits depth in hardware; XY/menu primitives may leave OOZ
     // outside that range, particularly while depth testing is disabled.
-    auto depth = [&](float value) {
-        if (!m_zTest || !std::isfinite(value)) return 0.f;
-        return std::clamp(value, 0.f, 65535.f);
+    auto depth = [&](const GrVertex* vertex) {
+        if (m_depthMode == 0) return 0.f;
+        if (m_depthMode == 2 || m_depthMode == 4) {
+            // Glide W buffering consumes OOW; OOZ may be uninitialized.
+            // Reverse reciprocal W preserves near/far comparisons in GL.
+            const float oow = std::isfinite(vertex->oow) ? std::clamp(vertex->oow, 0.f, 1.f) : 0.f;
+            return (1.f - oow) * 65536.f;
+        }
+        return std::isfinite(vertex->ooz) ? std::clamp(vertex->ooz, 0.f, 65535.f) : 0.f;
     };
     m_vertices[m_vertexCount].x = screenCoordinate(a->x);
     m_vertices[m_vertexCount].y = screenCoordinate(a->y);
-    m_vertices[m_vertexCount].z = depth(a->ooz);
+    m_vertices[m_vertexCount].z = depth(a);
     m_vertices[m_vertexCount].color = (x86::reg8)(a->r)
                                     | (x86::reg8)(a->g) << 8
                                     | (x86::reg8)(a->b) << 16
@@ -743,7 +762,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
 
     m_vertices[m_vertexCount].x = screenCoordinate(b->x);
     m_vertices[m_vertexCount].y = screenCoordinate(b->y);
-    m_vertices[m_vertexCount].z = depth(b->ooz);
+    m_vertices[m_vertexCount].z = depth(b);
     m_vertices[m_vertexCount].color = (x86::reg8)(b->r)
                                               | (x86::reg8)(b->g) << 8
                                               | (x86::reg8)(b->b) << 16
@@ -763,7 +782,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
 
     m_vertices[m_vertexCount].x = screenCoordinate(c->x);
     m_vertices[m_vertexCount].y = screenCoordinate(c->y);
-    m_vertices[m_vertexCount].z = depth(c->ooz);
+    m_vertices[m_vertexCount].z = depth(c);
     m_vertices[m_vertexCount].color = (x86::reg8)(c->r)
                                               | (x86::reg8)(c->g) << 8
                                               | (x86::reg8)(c->b) << 16

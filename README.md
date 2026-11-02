@@ -117,7 +117,8 @@ check asset rejection and preservation of existing saves during data preparation
 The local graphics regression uses generated red/blue textures to verify that
 queued triangles retain their texture pixels when the same texture address is
 reused before a frame swap. It also checks late palette updates, clipped mirror
-clears and drawing, staged CPU backgrounds, and separate front/back buffers. It requires a graphical macOS session, and is also
+clears and drawing, staged CPU backgrounds, separate front/back buffers, and
+overlapping surfaces in W-depth and Z-depth modes. It requires a graphical macOS session, and is also
 run by the macOS release pipeline:
 
 ```sh
@@ -125,3 +126,7 @@ cmake -S . -B build-runtime -DBUILD_GAME=OFF -DBUILD_GRAPHICS_TESTS=ON
 cmake --build build-runtime --parallel 4
 ctest --test-dir build-runtime --output-on-failure
 ```
+
+W-buffer draws use `GrVertex.oow`; Z-buffer draws use `GrVertex.ooz`, as specified
+in the [original Glide 2.2 Programming Guide](https://www.gamers.org/dEngine/xf3D/glide/glidepgm.htm).
+The host depth attachment uses 24-bit precision to keep nearby car panels ordered.

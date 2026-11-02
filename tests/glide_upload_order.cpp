@@ -42,11 +42,12 @@ int main(int argc, char** argv) {
             for (unsigned i=0; i<64*64; ++i) app.getMemory<x86::reg16>(address+i*2) = 0x001f;
             renderer.unlock(1);
         }
-        auto quad = [&](float left, float right) {
+        auto quad = [&](float left, float right, float reciprocalW=1.f, float z=0.f) {
             win32::GrVertex v[4] = {};
             for (auto& vertex : v) {
                 vertex.r=vertex.g=vertex.b=vertex.a=255;
-                vertex.oow=1;
+                vertex.oow=reciprocalW;
+                vertex.ooz=z;
             }
             v[0].x=left; v[0].y=0;
             v[1].x=right; v[1].y=0;
@@ -56,7 +57,27 @@ int main(int argc, char** argv) {
             glide.drawTriangle(&v[1], &v[3], &v[2]);
         };
         std::vector<x86::reg32> red(64*64, 0xff0000ff), blue(64*64, 0x0000ffff);
-        if (argc > 1 && std::strcmp(argv[1], "--palette") == 0) {
+        if (argc > 1 && (std::strcmp(argv[1], "--wdepth") == 0 || std::strcmp(argv[1], "--wdepth-reverse") == 0 || std::strcmp(argv[1], "--zdepth") == 0)) {
+            const bool wdepth = std::strcmp(argv[1], "--zdepth") != 0;
+            glide.setDepthMode(wdepth ? 2 : 1);
+            glide.setZTest(true);
+            glide.setZWrite(true);
+            // W-buffer geometry does not initialize OOZ. Test close surfaces
+            // in both draw orders, as car panels change order with the camera.
+            const bool reverse = std::strcmp(argv[1], "--wdepth-reverse") == 0;
+            auto nearPanel = [&] {
+                glide.setTextureData(0, 8, red.data(), 2, 2, win32::TF_RGBA_8888);
+                glide.setTexture(0, 8);
+                quad(0, 32, wdepth ? 1.f/164.f : 1.f, wdepth ? 0.f : 1000.f);
+            };
+            auto farPanel = [&] {
+                glide.setTextureData(0, 8, blue.data(), 2, 2, win32::TF_RGBA_8888);
+                glide.setTexture(0, 8);
+                quad(0, 64, wdepth ? 1.f/164.02f : 1.f, wdepth ? 1e-34f : 2000.f);
+            };
+            if (reverse) { farPanel(); nearPanel(); }
+            else { nearPanel(); farPanel(); }
+        } else if (argc > 1 && std::strcmp(argv[1], "--palette") == 0) {
             std::vector<x86::reg8> indices(64*64, 1);
             // Upload indices before their palette, as the game does for cars.
             glide.setTextureData(0, 8, indices.data(), 2, 2, win32::TF_PALETTE_8);
