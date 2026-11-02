@@ -78,7 +78,10 @@ final class LauncherModel: ObservableObject {
                         let line = String(pending[..<newline])
                         pending.removeSubrange(...newline)
                         await MainActor.run {
-                            if line.hasPrefix("STATUS: ") { self.status = String(line.dropFirst(8)) }
+                            if line.hasPrefix("STATUS: ") {
+                                self.status = String(line.dropFirst(8))
+                                if self.status == "Running Need for Speed II SE…" { NSApp.hide(nil) }
+                            }
                             if line.hasPrefix("ERROR: ") { self.error = String(line.dropFirst(7)) }
                         }
                     }
@@ -86,6 +89,8 @@ final class LauncherModel: ObservableObject {
                 task.waitUntilExit()
                 await MainActor.run {
                     self.busy = false
+                    NSApp.unhide(nil)
+                    NSApp.activate(ignoringOtherApps: true)
                     if task.terminationStatus != 0 && self.error == nil {
                         self.error = "The game could not be prepared. Open the log for details."
                     }

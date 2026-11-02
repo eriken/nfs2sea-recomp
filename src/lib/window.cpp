@@ -77,6 +77,10 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
             return s_glideWindow;
         }
         SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL);
+        if (created) {
+            SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");
+            SDL_RaiseWindow(created);
+        }
         SDL_Log("Created game window: %s (%dx%d)", title, w, h);
         return created; }))
 {

@@ -23,6 +23,8 @@ is ad-hoc signed and is not notarized.
 
 Game files and saves stay in `~/Library/Application Support/NFS2SEA`.
 The release contains only the launcher, translator, runtime and supporting libraries.
+The launcher hides while the game runs and returns when it closes. Exit to System
+uses a native confirmation to avoid the original menu confirmation freezing.
 
 ## Status
 

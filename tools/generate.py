@@ -22,6 +22,17 @@ DATA_SEGMENTS.append((0x423340,0x423380))
 DATA_SEGMENTS.append((0x440430,0x440520))
 DATA_SEGMENTS.sort()
 
+def install_exit_dialog_hook(generated):
+    signature = 'void Application::sub_401ae0(WinApplication* app, x86::CPU& cpu)\n{'
+    matches = [(path, path.read_text()) for path in generated.glob('*.cpp') if signature in path.read_text()]
+    if len(matches) != 1 or matches[0][1].count(signature) != 1:
+        raise RuntimeError('Expected exactly one supported confirmation routine.')
+    path, source = matches[0]
+    source = '#include <lib/exitdialog.h>\n' + source.replace(signature, signature +
+        '\n    if (win32::handleSystemExitDialog(app, cpu)) return;', 1)
+    path.write_text(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', required=True, type=Path, help='Original NFS2SEA.EXE (3dfx version)')
@@ -67,6 +78,7 @@ def main():
     finally:
         os.chdir(previous_cwd)
     generated = output / 'src/nfs2sea/disassembly'
+    install_exit_dialog_hook(generated)
     files = sorted(str(p.relative_to(output)) for p in generated.iterdir() if p.suffix in ('.cpp', '.h'))
     # Remove only stale source files listed by our own prior manifest.
     for relative in old_files:
