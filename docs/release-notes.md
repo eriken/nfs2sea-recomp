@@ -1,4 +1,4 @@
-## Unreleased
+## Changes in 0.2.1
 
 - Use the original icon from the user’s ISO for the launcher header and both running apps’ Dock icons. Keep game artwork in the private installation cache.
 - Draw a separate fallback icon during packaging for Finder and before disc import.
