@@ -62,6 +62,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
           gh release create "$GITHUB_REF_NAME" release-assets/*.zip release-assets/SHA256SUMS \
             --verify-tag --prerelease --title "NFS II SE Launcher $GITHUB_REF_NAME — macOS ARM64" \
-            --notes-file docs/release-notes.md
+            --notes-file release-notes.md

@@ -70,6 +70,8 @@ Other displays, ultrawide setups, arbitrary live aspect-ratio changes, and split
 - The game takes focus when launched; the launcher hides until the game closes.
 - Exit to System uses a native confirmation to avoid the initial menu's frozen, dark confirmation screen. Cancel keeps playing; Quit follows the game's normal shutdown and returns to the launcher.
 
+## Installation and requirements
+
 Native macOS launcher for the 3dfx-accelerated NFS II SE port.
 
 - Choose your own game ISO, then press **Launch**.
