@@ -70,15 +70,6 @@ Other displays, ultrawide setups, arbitrary live aspect-ratio changes, and split
 - The game takes focus when launched; the launcher hides until the game closes.
 - Exit to System uses a native confirmation to avoid the initial menu's frozen, dark confirmation screen. Cancel keeps playing; Quit follows the game's normal shutdown and returns to the launcher.
 
-## Installation and requirements
+## Changes in 0.1.0
 
-Native macOS launcher for the 3dfx-accelerated NFS II SE port.
-
-- Choose your own game ISO, then press **Launch**.
-- The first launch builds and caches the game component privately on your Mac.
-- Requires Apple Silicon, macOS 15+, and Apple's Command Line Tools. The launcher can open Apple's tool installer. Homebrew is not required.
-- No game assets, original executables, or generated game translation are included in the release.
-- This experimental build is ad-hoc signed; Developer ID signing and notarization are not configured.
-- Only the documented September 1997 SE revision is supported. Intro/menu pacing and some Glide effects, including fog, remain incomplete.
-
-Keep the launcher open during first-time preparation. Game data and saves are stored under `~/Library/Application Support/NFS2SEA`.
+- Initial native Apple Silicon launcher for the 3dfx-accelerated game, with private preparation and caching from a user-provided ISO.

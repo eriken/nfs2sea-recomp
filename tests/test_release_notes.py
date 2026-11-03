@@ -11,10 +11,11 @@ spec.loader.exec_module(notes)
 class ReleaseNotesTests(unittest.TestCase):
     document = "## Changes in 2.0\n\nNew feature.\n\n## Changes in 1.0\n\nOlder change.\n\n## Installation and requirements\n\nRequires a disc.\n"
 
-    def test_selects_tag_and_retains_installation(self):
+    def test_selects_tag_without_installation(self):
         body = notes.release_notes(self.document, 'v2.0')
         self.assertIn('New feature.', body)
-        self.assertIn('Requires a disc.', body)
+        self.assertNotIn('Requires a disc.', body)
+        self.assertNotIn('Installation and requirements', body)
         self.assertNotIn('Older change.', body)
         self.assertIn('Older change.', notes.release_notes(self.document, '1.0'))
 
@@ -23,6 +24,6 @@ class ReleaseNotesTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 notes.release_notes(document, tag)
 
-    def test_missing_requirements_fails(self):
-        with self.assertRaises(ValueError):
-            notes.release_notes('## Changes in 2.0\nNew feature.\n', 'v2.0')
+    def test_changelog_needs_no_requirements_section(self):
+        self.assertEqual(notes.release_notes('## Changes in 2.0\nNew feature.\n', 'v2.0'),
+                         '## Changes in 2.0\nNew feature.\n')

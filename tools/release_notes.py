@@ -14,10 +14,7 @@ def release_notes(document, tag):
     matches = [s.strip() for s in sections if s.splitlines()[0:1] == [heading]]
     if len(matches) != 1:
         raise ValueError(f'Expected exactly one changelog entry for {tag}; found {len(matches)}')
-    common = [s.strip() for s in sections if s.startswith('## Installation and requirements\n')]
-    if len(common) != 1:
-        raise ValueError('Expected exactly one installation and requirements section')
-    return matches[0] + '\n\n' + common[0] + '\n'
+    return matches[0] + '\n'
 
 
 def main():
