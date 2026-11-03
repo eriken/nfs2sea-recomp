@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <cstring>
 #include <cmath>
+#include <algorithm>
 
 #define WM_KEYDOWN  0x0100
 #define WM_KEYUP    0x0101
@@ -70,6 +71,40 @@ WindowClass::~WindowClass()
 {
 }
 
+// Window sizes use desktop points, independent of Retina/render scaling.
+static void sizeWindowForDisplay(SDL_Window* window, int baseWidth, int baseHeight)
+{
+    const char* fullscreen = SDL_getenv("NFS2SEA_FULLSCREEN");
+    const char* preset = SDL_getenv("NFS2SEA_WINDOW_HEIGHT_PERCENT");
+    if (!window || !preset || (fullscreen && std::strcmp(fullscreen, "1") == 0) ||
+        (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) return;
+    int percent = 0;
+    if (std::strcmp(preset, "55") == 0) percent = 55;
+    else if (std::strcmp(preset, "70") == 0) percent = 70;
+    else if (std::strcmp(preset, "85") == 0) percent = 85;
+    else return;
+    SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+    if (!display) display = SDL_GetPrimaryDisplay();
+    SDL_Rect usable;
+    if (!SDL_GetDisplayUsableBounds(display, &usable) || usable.w <= 0 || usable.h <= 0) return;
+    int top = 0, left = 0, bottom = 0, right = 0;
+    if (!SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) || top == 0)
+        top = 32; // Decorations may not yet exist immediately after creation.
+    constexpr int padding = 16;
+    const int availableWidth = std::max(1, usable.w - left - right - 2 * padding);
+    const int availableHeight = std::max(1, usable.h - top - bottom - 2 * padding);
+    const double scale = std::min({double(usable.h) * percent / 100 / baseHeight,
+                                  double(availableWidth) / baseWidth,
+                                  double(availableHeight) / baseHeight});
+    const int width = std::max(1, int(std::floor(baseWidth * scale)));
+    const int height = std::max(1, int(std::floor(baseHeight * scale)));
+    SDL_SetWindowSize(window, width, height);
+    SDL_SetWindowPosition(window, usable.x + (usable.w - width - left - right) / 2 + left,
+                         usable.y + (usable.h - height - top - bottom) / 2 + top);
+    SDL_Log("Windowed display preset %d%%: %dx%d points (usable %dx%d)",
+            percent, width, height, usable.w, usable.h);
+}
+
 Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
     :   m_window(onMainThread([&] {
         const char* wide=SDL_getenv("NFS2SEA_WIDESCREEN");
@@ -80,12 +115,14 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         if (s_glideWindow) {
             SDL_SetWindowTitle(s_glideWindow, title);
             SDL_SetWindowSize(s_glideWindow, w, h);
+            sizeWindowForDisplay(s_glideWindow, w, h);
             SDL_RaiseWindow(s_glideWindow);
             SDL_Log("Reusing Glide window for game menus: %s", title);
             return s_glideWindow;
         }
         SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (created) {
+            sizeWindowForDisplay(created, w, h);
             if (const char* iconPath = SDL_getenv("NFS2SEA_ICON")) {
                 if (auto* icon = SDL_LoadBMP(iconPath)) {
                     SDL_SetWindowIcon(created, icon);

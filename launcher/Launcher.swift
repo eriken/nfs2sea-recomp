@@ -176,7 +176,7 @@ struct LauncherView: View {
             Toggle("Widescreen races", isOn: $widescreen).disabled(model.busy)
             Text("Menus keep their original 4:3 layout.").font(.caption).foregroundStyle(.secondary)
             Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
-            Text("Higher settings sharpen 3D edges. Original textures and menu artwork retain their original detail.")
+            Text("Higher settings sharpen 3D edges and use a larger window when fullscreen is off. Original textures and menu artwork retain their original detail.")
                 .font(.caption).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 if model.busy { ProgressView().controlSize(.small) }

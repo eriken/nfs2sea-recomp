@@ -1,3 +1,10 @@
+## Changes in 0.3.1
+
+- Size windowed games relative to the current display’s usable height: Original 55%, Enhanced 2× 70%, and Enhanced 3× 85%.
+- Preserve the selected aspect ratio, center the window, and limit its size to leave room for window borders and screen padding.
+- Apply automatic sizing only when Fullscreen is unchecked. Fullscreen and Option–Return behavior remain unchanged.
+- Verified locally on the development Mac; all 23 native graphics/shutdown checks and 12 Python checks pass.
+
 ## Changes in 0.3.0
 
 - Add optional true widescreen races: extend the horizontal view while preserving the original focal scale and proportions. Keep menus and loading artwork at 4:3.

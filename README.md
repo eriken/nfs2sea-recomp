@@ -27,6 +27,9 @@ height. They retain the original artwork and 4:3 proportions; 2× is a useful
 starting point. Settings apply on the next launch without rebuilding the game.
 Enable **Fullscreen**, or press **Option–Return** during play to switch between
 fullscreen and windowed mode. Windows support Retina pixel density.
+With Fullscreen unchecked, Original, Enhanced 2×, and Enhanced 3× use 55%,
+70%, and 85% of the display’s usable height respectively, capped to fit the
+screen while preserving proportions.
 Enable **Widescreen races** for a wider horizontal race view with the original
 camera scale and proportions. The HUD, mirror, and map adapt to the wider view;
 menus and loading artwork retain their original 4:3 layout. The race aspect
