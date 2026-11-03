@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import zipfile
 
-FORBIDDEN = {'.ico', '.iso', '.exe', '.dll', '.qfs', '.fsh', '.viv', '.bnk', '.mus', '.asf', '.dat', '.eng', '.fre', '.ger'}
+FORBIDDEN = {'.ico', '.iso', '.cue', '.bin', '.exe', '.dll', '.qfs', '.fsh', '.viv', '.bnk', '.mus', '.asf', '.dat', '.eng', '.fre', '.ger'}
 ALLOWED_NATIVE = {'Contents/MacOS/NFS2SEALauncher', 'Contents/Frameworks/libSDL3.0.dylib',
                   'Contents/Resources/Python/capstone/lib/libcapstone.dylib', 'Contents/Resources/Runtime/libnfs_core.a'}
 MAGIC = (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'!<arch>\n')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private ISO import/build/launch backend; never downloads game material."""
+"""Private disc-image import/build/launch backend; never downloads game material."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -10,6 +10,8 @@ import plistlib
 import shutil
 import subprocess
 import sys
+
+from disc_image import open_disc_image
 
 
 def status(message):
@@ -46,7 +48,15 @@ def cache_valid(directory, iso_hash, build_id):
         return False
 
 
-def prepare(iso, resources, cache_root, log):
+def prepare(image, resources, cache_root, log):
+    if not image.is_file():
+        raise RuntimeError('Choose an existing ISO or CUE/BIN disc image, then try Launch again.')
+    cache_root.mkdir(parents=True, exist_ok=True)
+    with open_disc_image(image, cache_root, status) as iso:
+        return prepare_iso(iso, resources, cache_root, log)
+
+
+def prepare_iso(iso, resources, cache_root, log):
     if not iso.is_file():
         raise RuntimeError('Choose an existing ISO file, then try Launch again.')
     configuration = json.loads((resources / 'release.json').read_text())
@@ -72,7 +82,7 @@ def prepare(iso, resources, cache_root, log):
             raise RuntimeError('The disc image could not be mounted.')
         executable, sound = find(mount, 'NFS2SEA.EXE'), find(mount, 'EACSND.DLL')
         if digest(executable) != configuration['executable_sha256'] or digest(sound) != configuration['sound_sha256']:
-            raise RuntimeError('This ISO contains an unsupported game revision. Use the supported September 1997 Need for Speed II SE disc.')
+            raise RuntimeError('This disc image contains an unsupported game revision. Use the supported September 1997 Need for Speed II SE disc.')
         # Original artwork is extracted only from the user's private disc.
         icons = [item for item in mount.iterdir() if item.name.casefold() == 'nfs2sea.ico']
         if icons:
@@ -82,7 +92,7 @@ def prepare(iso, resources, cache_root, log):
                      '--output', directory], log, env)
             except (OSError, subprocess.CalledProcessError) as error:
                 print('Optional disc icon conversion failed: ' + str(error), file=log)
-        status('Preparing the accelerated game from your ISO…')
+        status('Preparing the accelerated game from your disc image…')
         run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
              '--output', directory / 'generated'], log, env)
         if not (directory / 'GameData').exists():
@@ -161,7 +171,7 @@ def game_bundle(directory, resources, log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--iso', required=True, type=Path)
+    parser.add_argument('--image', '--iso', dest='image', required=True, type=Path)
     parser.add_argument('--resources', required=True, type=Path)
     parser.add_argument('--cache-root', required=True, type=Path)
     parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
@@ -173,7 +183,7 @@ def main():
     log_path = args.cache_root / 'launcher.log'
     with log_path.open('w') as log:
         try:
-            directory = prepare(args.iso.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
+            directory = prepare(args.image.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
             if args.prepare_only:
                 status('Your game is ready.')
                 return 0

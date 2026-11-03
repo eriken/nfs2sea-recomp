@@ -1,5 +1,6 @@
 """Check private-cache invalidation without proprietary game files."""
 import importlib.util
+import sys
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +8,8 @@ import unittest
 from unittest import mock
 import io
 import plistlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 
 spec = importlib.util.spec_from_file_location('backend', Path(__file__).resolve().parents[1] / 'launcher/backend.py')
 backend = importlib.util.module_from_spec(spec)

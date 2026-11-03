@@ -37,9 +37,9 @@ final class LauncherModel: ObservableObject {
 
     func chooseISO() {
         let picker = NSOpenPanel()
-        picker.title = "Choose your Need for Speed II SE ISO"
-        picker.prompt = "Choose ISO"
-        picker.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .diskImage]
+        picker.title = "Choose your Need for Speed II SE disc image"
+        picker.prompt = "Choose image"
+        picker.allowedContentTypes = ["iso", "cue", "bin"].compactMap { UTType(filenameExtension: $0) }
         picker.allowsMultipleSelection = false
         picker.canChooseDirectories = false
         if picker.runModal() == .OK, let selected = picker.url {
@@ -79,7 +79,7 @@ final class LauncherModel: ObservableObject {
                 let pipe = Pipe()
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                 task.arguments = [resources.appendingPathComponent("backend.py").path,
-                                  "--iso", iso.path, "--resources", resources.path,
+                                  "--image", iso.path, "--resources", resources.path,
                                   "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
                 if fullscreen { task.arguments?.append("--fullscreen") }
                 if widescreen { task.arguments?.append("--widescreen") }
@@ -159,10 +159,10 @@ struct LauncherView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Your game disc").font(.headline)
                 HStack {
-                    Text(model.iso?.lastPathComponent ?? "No ISO selected")
+                    Text(model.iso?.lastPathComponent ?? "No disc image selected")
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(model.iso == nil ? .secondary : .primary)
                     Spacer()
-                    Button("Choose ISO…") { model.chooseISO() }.disabled(model.busy)
+                    Button("Choose disc image…") { model.chooseISO() }.disabled(model.busy)
                 }
                 Text("The first launch prepares a private copy of your game. Later launches use that copy.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct LauncherView: View {
                 if model.needsTools {
                     Button("Install Build Tools…") { model.installTools() }
                 } else {
-                    Text("Your ISO and game files stay on this Mac.").font(.caption).foregroundStyle(.secondary)
+                    Text("Your disc image and game files stay on this Mac.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }

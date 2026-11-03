@@ -56,7 +56,8 @@ def package(build, sdl, version, build_id, destination):
         raise ValueError('SDL license missing from install prefix.')
     shutil.copy2(sdl_license, resources / 'Licenses/SDL3.txt')
     shutil.copy2(ROOT / 'THIRD_PARTY.md', resources / 'Licenses/THIRD_PARTY.md')
-    shutil.copy2(ROOT / 'launcher/backend.py', resources / 'backend.py')
+    for name in ('backend.py', 'disc_image.py'):
+        shutil.copy2(ROOT / 'launcher' / name, resources / name)
     generator = runpy.run_path(str(ROOT / 'tools/generate.py'))
     (resources / 'release.json').write_text(json.dumps({'version': version, 'build_id': build_id,
         'executable_sha256': generator['EXPECTED_EXE'], 'sound_sha256': generator['EXPECTED_SOUND']}, indent=2) + '\n')
@@ -88,13 +89,13 @@ def package(build, sdl, version, build_id, destination):
     (folder / 'README.txt').write_text('''NFS II SE Launcher — experimental Apple Silicon release
 
 Requires macOS 15 or later and Apple's Command Line Tools.
-Open NFS II SE Launcher.app, choose your Need for Speed II SE ISO, and press Launch.
+Open NFS II SE Launcher.app, choose your Need for Speed II SE ISO or CUE file, and press Launch.
 The first launch builds the private game component locally and may take a few minutes.
 The app offers Apple's build-tool installer if those tools are missing. Homebrew is not needed.
 
 No game assets, original executables, or generated game code are in this download.
 Prepared files and saves remain in ~/Library/Application Support/NFS2SEA.
-Keep your ISO available when choosing a new disc. Later launches reuse the cached installation.
+Keep your disc image available when choosing a new disc. Later launches reuse the cached installation.
 Only the documented September 1997 SE revision is currently supported.
 
 This experimental release is ad-hoc signed. Developer ID signing and notarization

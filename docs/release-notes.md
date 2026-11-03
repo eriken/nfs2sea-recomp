@@ -1,3 +1,10 @@
+## Changes in 0.3.2
+
+- Accept CUE/BIN disc images in the launcher alongside ISO images. Select the CUE file, or a BIN with a matching CUE basename.
+- Convert the data track privately, preserve track offsets, exclude following audio tracks, and remove the temporary ISO after preparation.
+- Support MODE1 and MODE2 Form 1 data tracks; show clear errors for missing files, unsupported layouts, or malformed sectors.
+- Keep the existing supported-game revision checks and ISO installation cache compatibility.
+
 ## Changes in 0.3.1
 
 - Size windowed games relative to the current display’s usable height: Original 55%, Enhanced 2× 70%, and Enhanced 3× 85%.

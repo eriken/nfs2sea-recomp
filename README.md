@@ -5,7 +5,7 @@ Experimental native ARM64 macOS port of **Need for Speed II: Special Edition's
 OpenGL on the Apple GPU. No Windows, Wine, or Rosetta is used.
 
 This repository contains the runtime, translator, and build tools. **Bring your
-own ISO.** Game graphics, audio, original executables/DLLs, disc images, and
+own ISO or CUE/BIN image.** Game graphics, audio, original executables/DLLs, disc images, and
 generated game translations stay on the user's machine. Only the accelerated
 version is targeted; the separate software-rendered game and NFS III are absent.
 
@@ -15,11 +15,21 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance and source notices.
 ## macOS launcher
 
 Download the Apple Silicon launcher from [Releases](https://github.com/eriken/nfs2sea-recomp/releases).
-Open the app, choose your ISO in the dialog, then press **Launch**. First launch
+Open the app, choose your ISO or CUE file in the dialog, then press **Launch**. First launch
 prepares and compiles your private game component; later launches reuse it.
 Requires macOS 15 or later and Apple's Command Line Tools. The app offers the
 Apple installer if needed; Homebrew is not required. This experimental release
 is ad-hoc signed and is not notarized.
+
+For CUE/BIN dumps, select the `.cue` file and keep the referenced BIN files beside
+it (relative subfolders are supported). Selecting a `.bin` also works when a CUE
+with the same basename is beside it. The launcher reads the data track into a
+private temporary ISO and removes it after preparation; original images are
+unchanged. MODE1/2048, MODE1/2352 and MODE2 Form 1 tracks (2048, 2336 or 2352-byte
+sectors) are supported, including data followed by audio in a shared 2352-byte
+BIN or separate track files. Multiple data tracks and MODE2 Form 2 are rejected.
+Audio tracks are not imported; the port uses the game's audio files on the data
+track. The supported game revision is unchanged.
 
 Choose **Original**, **Enhanced 2×**, or **Enhanced 3×** in the launcher.
 Enhanced modes render 3D geometry at twice or three times the original width and
