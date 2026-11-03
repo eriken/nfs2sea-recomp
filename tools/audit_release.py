@@ -28,7 +28,7 @@ def audit(folder):
             raise ValueError('Checksum mismatch: ' + name)
         if path.suffix.lower() in FORBIDDEN or any(part.lower() in {'gamedata', 'fedata', 'generated', 'disassembly'} for part in path.parts):
             raise ValueError('Game-derived content in release: ' + name)
-        if path.suffix in {'.cpp', '.h'} and re.search(rb'Application::s_[A-Za-z_]+Segment\s*\[', data):
+        if path.suffix in {'.cpp', '.mm', '.h'} and re.search(rb'Application::s_[A-Za-z_]+Segment\s*\[', data):
             raise ValueError('Embedded game executable segment: ' + name)
         if path.suffix.lower() in {'.png', '.bmp', '.icns'} and str(path.relative_to(app)) not in {
             'Contents/Resources/Launcher.png', 'Contents/Resources/Launcher.bmp', 'Contents/Resources/Launcher.icns'}:

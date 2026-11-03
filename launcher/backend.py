@@ -116,12 +116,47 @@ def prepare(iso, resources, cache_root, log):
     binary = directory / 'bin/nfs2sea'
     run([compiler, '-arch', 'arm64', '-mmacosx-version-min=15.0', *compiled,
          resources / 'Runtime/libnfs_core.a', sdl, '-framework', 'OpenGL',
-         '-Wl,-rpath,@executable_path/../Frameworks', '-o', binary], log, env)
+         '-framework', 'AppKit', '-Wl,-rpath,@executable_path/../Frameworks', '-o', binary], log, env)
     run(['/usr/bin/codesign', '--force', '--sign', '-', binary], log)
     (directory / 'installation.json').write_text(json.dumps({
         'iso_sha256': iso_hash, 'build_id': build_id, 'binary_sha256': digest(binary)
     }, indent=2) + '\n')
     return directory
+
+
+def game_bundle(directory, resources, log):
+    """Give the privately built game a macOS identity for Dock/app switching."""
+    app = directory / 'Need for Speed II SE.app'
+    contents = app / 'Contents'
+    info = {'CFBundleName': 'Need for Speed II SE', 'CFBundleDisplayName': 'Need for Speed II SE',
+            'CFBundleIdentifier': 'io.github.eriken.nfs2sea-game', 'CFBundleExecutable': 'nfs2sea',
+            'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1', 'LSMinimumSystemVersion': '15.0',
+            'NSHighResolutionCapable': True, 'CFBundleIconFile': 'Game.icns'}
+    files = [(directory / 'bin/nfs2sea', contents / 'MacOS/nfs2sea'),
+             (directory / 'Frameworks/libSDL3.0.dylib', contents / 'Frameworks/libSDL3.0.dylib'),
+             (resources / 'Launcher.icns', contents / 'Resources/Game.icns')]
+    plist = contents / 'Info.plist'
+    data = plistlib.dumps(info)
+    inputs = {str(destination.relative_to(app)): digest(source) for source, destination in files}
+    inputs['Contents/Info.plist'] = hashlib.sha256(data).hexdigest()
+    stamp = directory / 'game-bundle.json'
+    try:
+        cached = json.loads(stamp.read_text())
+        actual = {str(path.relative_to(app)): digest(path) for path in app.rglob('*') if path.is_file()}
+        if cached['inputs'] == inputs and cached['outputs'] == actual and actual:
+            return contents / 'MacOS/nfs2sea'
+    except (OSError, ValueError, KeyError):
+        pass
+    for source, destination in files:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+    plist.write_bytes(data)
+    run(['/usr/bin/codesign', '--force', '--sign', '-', app], log)
+    # Signing can change the copied executable's bytes. Record signed outputs
+    # separately from their source hashes so later launches reuse a valid bundle.
+    outputs = {str(path.relative_to(app)): digest(path) for path in app.rglob('*') if path.is_file()}
+    stamp.write_text(json.dumps({'inputs': inputs, 'outputs': outputs}, indent=2) + '\n')
+    return contents / 'MacOS/nfs2sea'
 
 
 def main():
@@ -131,6 +166,7 @@ def main():
     parser.add_argument('--cache-root', required=True, type=Path)
     parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
     parser.add_argument('--fullscreen', action='store_true')
+    parser.add_argument('--widescreen', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
     args.cache_root.mkdir(parents=True, exist_ok=True)
@@ -146,8 +182,10 @@ def main():
                 print('ICON: ' + str(icon), flush=True)
             status('Running Need for Speed II SE…')
             game_env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(args.render_scale), NFS2SEA_FULLSCREEN="1" if args.fullscreen else "0")
+            game_env['NFS2SEA_WIDESCREEN'] = '1' if args.widescreen else '0'
             game_env['NFS2SEA_ICON'] = str(directory / 'Game.bmp') if (directory / 'Game.bmp').is_file() else str(args.resources.resolve() / 'Launcher.bmp')
-            result = subprocess.run([str(directory / 'bin/nfs2sea'), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)
+            executable = game_bundle(directory, args.resources.resolve(), log)
+            result = subprocess.run([str(executable), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)
             if result.returncode:
                 raise RuntimeError('The game quit unexpectedly. Open the log for details.')
             status('Ready to launch again.')

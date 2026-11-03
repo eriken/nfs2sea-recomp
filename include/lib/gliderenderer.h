@@ -60,6 +60,7 @@ struct DrawCall
 
 class GlideRenderer: public GenericResource
 {
+    friend struct GlideRendererTestAccess;
 public:
     GlideRenderer(Renderer* renderer);
     ~GlideRenderer();

@@ -1,8 +1,10 @@
 #include <lib/window.h>
 #include <lib/mainthread.h>
+#include <lib/macpresentation.h>
 #include <lib/thread.h>
 #include <SDL3/SDL.h>
 #include <cstring>
+#include <cmath>
 
 #define WM_KEYDOWN  0x0100
 #define WM_KEYUP    0x0101
@@ -69,7 +71,13 @@ WindowClass::~WindowClass()
 }
 
 Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
-    :   m_window(onMainThread([&] { if (s_glideWindow) {
+    :   m_window(onMainThread([&] {
+        const char* wide=SDL_getenv("NFS2SEA_WIDESCREEN");
+        if (wide && std::strcmp(wide,"1")==0) {
+            if (const auto* mode=SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()))
+                w=std::max(w,int(std::lround(double(h)*mode->w/mode->h)));
+        }
+        if (s_glideWindow) {
             SDL_SetWindowTitle(s_glideWindow, title);
             SDL_SetWindowSize(s_glideWindow, w, h);
             SDL_RaiseWindow(s_glideWindow);
@@ -88,6 +96,7 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
             if (fullscreen && std::strcmp(fullscreen, "1") == 0) SDL_SetWindowFullscreen(created, true);
             SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");
             SDL_RaiseWindow(created);
+            updateFullscreenPresentation(created);
         }
         SDL_Log("Created game window: %s (%dx%d)", title, w, h);
         return created; }))
@@ -145,11 +154,21 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
             {
                 switch (event.type)
                 {
+                case SDL_EVENT_WINDOW_RESTORED:
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 case SDL_EVENT_WINDOW_SHOWN:
                 case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
                 case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
                     onMainThread([&] {
-                        if (auto* target = SDL_GetWindowFromID(event.window.windowID)) SDL_RaiseWindow(target);
+                        if (auto* target = SDL_GetWindowFromID(event.window.windowID)) {
+                            SDL_RaiseWindow(target);
+                            updateFullscreenPresentation(target);
+                        }
+                    });
+                    break;
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                    onMainThread([&] {
+                        updateFullscreenPresentation(SDL_GetWindowFromID(event.window.windowID));
                     });
                     break;
                 case SDL_EVENT_QUIT:

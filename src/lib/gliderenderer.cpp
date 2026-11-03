@@ -1,4 +1,5 @@
 #include <lib/gliderenderer.h>
+#include <lib/widescreen.h>
 #include <lib/mainthread.h>
 #include <algorithm>
 #include <cmath>
@@ -242,7 +243,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     m_frontTexture = m_renderer->m_texture;
     glGenTextures(1, &m_backTexture);
     glBindTexture(GL_TEXTURE_2D, m_backTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_BLEND);
@@ -253,7 +254,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 
     glGenRenderbuffers(1, &m_depthBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
 
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
@@ -374,7 +375,15 @@ void GlideRenderer::clear(x86::reg32 color)
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(m_clipRectangle[0]*m_renderer->m_renderScale, m_clipRectangle[1]*m_renderer->m_renderScale, m_clipRectangle[2]*m_renderer->m_renderScale, m_clipRectangle[3]*m_renderer->m_renderScale);
+    const unsigned margin=raceWidescreenMargin();
+    const bool wide=isWidescreenRaceFrame();
+    const bool primary=m_clipRectangle[0]==0 && m_clipRectangle[2]==int(m_renderer->m_width);
+    // The game clears before it establishes this frame's camera. Clear the
+    // full allocated width even while the preceding/menu frame is 4:3, or
+    // stale near depth in the side areas will hide world geometry there.
+    const int clipX=primary ? 0 : m_clipRectangle[0]+int(wide && !primary ? margin*2 : margin);
+    const int clipWidth=primary ? int(m_renderer->m_canvasWidth) : m_clipRectangle[2];
+    glScissor(clipX*m_renderer->m_renderScale,m_clipRectangle[1]*m_renderer->m_renderScale,clipWidth*m_renderer->m_renderScale,m_clipRectangle[3]*m_renderer->m_renderScale);
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -435,12 +444,17 @@ void GlideRenderer::submitPending()
     if (m_vertexCount)
     {
         glEnable(GL_SCISSOR_TEST);
-        glScissor(m_clipRectangle[0]*m_renderer->m_renderScale, m_clipRectangle[1]*m_renderer->m_renderScale, m_clipRectangle[2]*m_renderer->m_renderScale, m_clipRectangle[3]*m_renderer->m_renderScale);
+        const unsigned margin=raceWidescreenMargin();
+    const bool wide=isWidescreenRaceFrame();
+    const bool primary=m_clipRectangle[0]==0 && m_clipRectangle[2]==int(m_renderer->m_width);
+    const int clipX=primary && wide ? 0 : m_clipRectangle[0]+int(wide && !primary ? margin*2 : margin);
+    const int clipWidth=primary && wide ? int(m_renderer->m_canvasWidth) : m_clipRectangle[2];
+    glScissor(clipX*m_renderer->m_renderScale,m_clipRectangle[1]*m_renderer->m_renderScale,clipWidth*m_renderer->m_renderScale,m_clipRectangle[3]*m_renderer->m_renderScale);
         flush();
-        glViewport(0, 0, m_renderer->m_width*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
+        glViewport(0, 0, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        glOrtho(0, m_renderer->m_width, 0, m_renderer->m_height, 0, -65536.0f);
+        glOrtho(0, m_renderer->m_canvasWidth, 0, m_renderer->m_height, 0, -65536.0f);
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
         glUseProgram(m_shaderProgram);
@@ -524,6 +538,7 @@ void GlideRenderer::swap()
     m_renderer->present();
     m_renderer->clearCurrent();
     m_vertexCount = 0;
+    endWidescreenRaceFrame();
 }
 
 x86::reg32 GlideRenderer::textureMemStart(x86::reg32 tmu)
@@ -736,6 +751,12 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
 {
     static unsigned vertexDiagnostics = 0;
     if (vertexDiagnostics++ < 4) SDL_Log("Glide triangle: pos=(%f,%f,%f) rgba=(%f,%f,%f,%f) oow=%f tex=(%f,%f) combine=(%f,%f) atlas=%u,%u,%u", a->x,a->y,a->ooz,a->r,a->g,a->b,a->a,a->oow,a->tmuvtx[0].sow,a->tmuvtx[0].tow,m_colorFactor,m_alphaFactor,m_textureOffsetX,m_textureOffsetY,m_textureOffsetW);
+    const float centerX=(screenCoordinate(a->x)+screenCoordinate(b->x)+screenCoordinate(c->x))/3.f;
+    const float centerY=(screenCoordinate(a->y)+screenCoordinate(b->y)+screenCoordinate(c->y))/3.f;
+    const float maxY=std::max({screenCoordinate(a->y),screenCoordinate(b->y),screenCoordinate(c->y)});
+    const auto screenX=[&](const GrVertex* vertex) {
+        return widescreenDrawX(screenCoordinate(vertex->x),centerX,centerY,maxY);
+    };
     // Glide limits depth in hardware; XY/menu primitives may leave OOZ
     // outside that range, particularly while depth testing is disabled.
     auto depth = [&](const GrVertex* vertex) {
@@ -748,7 +769,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
         }
         return std::isfinite(vertex->ooz) ? std::clamp(vertex->ooz, 0.f, 65535.f) : 0.f;
     };
-    m_vertices[m_vertexCount].x = screenCoordinate(a->x);
+    m_vertices[m_vertexCount].x = screenX(a);
     m_vertices[m_vertexCount].y = screenCoordinate(a->y);
     m_vertices[m_vertexCount].z = depth(a);
     m_vertices[m_vertexCount].color = (x86::reg8)(a->r)
@@ -768,7 +789,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
     m_vertexCount++;
 
-    m_vertices[m_vertexCount].x = screenCoordinate(b->x);
+    m_vertices[m_vertexCount].x = screenX(b);
     m_vertices[m_vertexCount].y = screenCoordinate(b->y);
     m_vertices[m_vertexCount].z = depth(b);
     m_vertices[m_vertexCount].color = (x86::reg8)(b->r)
@@ -788,7 +809,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
     m_vertexCount++;
 
-    m_vertices[m_vertexCount].x = screenCoordinate(c->x);
+    m_vertices[m_vertexCount].x = screenX(c);
     m_vertices[m_vertexCount].y = screenCoordinate(c->y);
     m_vertices[m_vertexCount].z = depth(c);
     m_vertices[m_vertexCount].color = (x86::reg8)(c->r)

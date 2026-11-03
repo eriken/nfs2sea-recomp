@@ -58,6 +58,7 @@ private:
     x86::reg32      m_depth;
     x86::reg32      m_colorPalette[256];
     unsigned       m_renderScale = 1;
+    unsigned       m_canvasWidth = 0;
     std::vector<x86::reg32> m_scaledPixels;
 };
 

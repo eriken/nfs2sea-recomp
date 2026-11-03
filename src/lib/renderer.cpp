@@ -1,4 +1,7 @@
 #include <lib/renderer.h>
+#include <lib/widescreen.h>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <lib/mainthread.h>
 #include <lib/window.h>
@@ -82,9 +85,19 @@ void Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
     m_width = w;
     m_height = h;
     m_depth = bpp;
+    unsigned margin=0;
+    const char* wide=SDL_getenv("NFS2SEA_WIDESCREEN");
+    if (w==640 && h==480 && wide && std::strcmp(wide,"1")==0) {
+        int pixelWidth=0,pixelHeight=0;
+        SDL_GetWindowSizeInPixels(m_window->m_window,&pixelWidth,&pixelHeight);
+        if (pixelHeight>0) margin=unsigned(std::max(0, int(std::lround(h*double(pixelWidth)/pixelHeight))-int(w)))/2;
+    }
+    configureRaceWidescreen(margin);
+    m_canvasWidth=w+margin*2;
+    SDL_Log("Race canvas: %ux%u; horizontal margin=%u",m_canvasWidth,h,margin);
     setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_width*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_canvasWidth*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
     clearCurrent();
     //glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, nullptr);
 }
@@ -126,7 +139,10 @@ void Renderer::present()
     int w, h;
     onMainThread([&] { SDL_GetWindowSizeInPixels(m_window->m_window, &w, &h); });
 
-    float gameAspect = float(m_width) / float(m_height);
+    const bool wideFrame=isWidescreenRaceFrame();
+    float gameAspect = float(wideFrame ? m_canvasWidth : m_width) / float(m_height);
+    const float texLeft=wideFrame ? 0.f : float((m_canvasWidth-m_width)/2)/m_canvasWidth;
+    const float texRight=wideFrame ? 1.f : float((m_canvasWidth+m_width)/2)/m_canvasWidth;
     float windowAspect = float(w) / float(h);
     int vpX, vpY, vpW, vpH;
     if (windowAspect > gameAspect)
@@ -157,18 +173,18 @@ void Renderer::present()
     glLoadIdentity();
 
     glBegin(GL_TRIANGLES);
-        glTexCoord2f(0.f, 0.f);
+        glTexCoord2f(texLeft, 0.f);
         glVertex3f(0.f, 0.f, 1.f);
-        glTexCoord2f(1.f, 0.f);
+        glTexCoord2f(texRight, 0.f);
         glVertex3f(GLfloat(m_width), 0.f, 1.f);
-        glTexCoord2f(0.f, 1.f);
+        glTexCoord2f(texLeft, 1.f);
         glVertex3f(0.f, GLfloat(m_height), 1.f);
 
-        glTexCoord2f(1.f, 0.f);
+        glTexCoord2f(texRight, 0.f);
         glVertex3f(GLfloat(m_width), 0.f, 1.f);
-        glTexCoord2f(1.f, 1.f);
+        glTexCoord2f(texRight, 1.f);
         glVertex3f(GLfloat(m_width), GLfloat(m_height), 1.f);
-        glTexCoord2f(0.f, 1.f);
+        glTexCoord2f(texLeft, 1.f);
         glVertex3f(0.f, GLfloat(m_height), 1.f);
     glEnd();
     glFlush();
@@ -199,11 +215,11 @@ void Renderer::uploadBuffer(x86::reg32 address)
     glBindTexture(GL_TEXTURE_2D, m_texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    if (m_renderScale > 1) {
+    if (m_renderScale > 1 || m_canvasWidth != m_width) {
         const auto* bytes = &m_application->getMemory<x86::reg8>(address);
         const auto* words = reinterpret_cast<const x86::reg16*>(bytes);
-        const unsigned width = m_width*m_renderScale;
-        m_scaledPixels.resize(size_t(width)*m_height*m_renderScale);
+        const unsigned width = m_canvasWidth*m_renderScale;
+        m_scaledPixels.assign(size_t(width)*m_height*m_renderScale,0x000000ff);
         for (unsigned y=0; y<m_height; ++y) {
             auto* row = m_scaledPixels.data()+size_t(y*m_renderScale)*width;
             for (unsigned x=0; x<m_width; ++x) {
@@ -213,7 +229,7 @@ void Renderer::uploadBuffer(x86::reg32 address)
                     const unsigned pixel=words[i];
                     color = ((((pixel>>11)&31)*255/31)<<24) | ((((pixel>>5)&63)*255/63)<<16) | (((pixel&31)*255/31)<<8) | 255;
                 } else color=m_colorPalette[bytes[i]];
-                for (unsigned dx=0; dx<m_renderScale; ++dx) row[x*m_renderScale+dx]=color;
+                for (unsigned dx=0; dx<m_renderScale; ++dx) row[(x+(m_canvasWidth-m_width)/2)*m_renderScale+dx]=color;
             }
             for (unsigned dy=1; dy<m_renderScale; ++dy)
                 std::memcpy(row+size_t(dy)*width,row,size_t(width)*sizeof(*row));

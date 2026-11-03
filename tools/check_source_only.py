@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT_SUFFIXES = {'.cpp', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.yaml', '.toml', '.swift'}
+TEXT_SUFFIXES = {'.cpp', '.mm', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.yaml', '.toml', '.swift'}
 SPECIAL_NAMES = {'.gitignore', '.gitattributes', 'CMakeLists.txt', 'LICENSE', 'NOTICE'}
 BINARY_MAGIC = (b'MZ', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\x7fELF')
 
@@ -19,7 +19,7 @@ def violation(name, data):
         return 'not an allowed source/document file'
     if data.startswith(BINARY_MAGIC) or b'\x00' in data:
         return 'binary content'
-    if path.suffix in {'.cpp', '.h'} and re.search(rb'Application::s_[A-Za-z_]+Segment\s*\[', data):
+    if path.suffix in {'.cpp', '.mm', '.h'} and re.search(rb'Application::s_[A-Za-z_]+Segment\s*\[', data):
         return 'embedded executable segment'
     return None
 

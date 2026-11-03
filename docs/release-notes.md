@@ -1,3 +1,15 @@
+## Changes in 0.3.0
+
+- Add optional true widescreen races: extend the horizontal view while preserving the original focal scale and proportions. Keep menus and loading artwork at 4:3.
+- Adapt race HUD panels, mirror, map, and countdown placement to the wider viewport.
+- Clear the entire wide depth buffer before camera setup, fixing scenery disappearing at the old 4:3 edges.
+- Launch the privately compiled game from its own local macOS app bundle and forward launcher activation to the running game.
+- Use borderless fullscreen on the current desktop for reliable app switching. Hide the menu bar and Dock while the fullscreen game is active, and retain Option–Return toggling.
+- Add projection, HUD-placement, full-width depth/geometry, and private app-bundle regression checks. No game material is used by CI.
+
+Widescreen is opt-in and tested locally in single-player on the development Mac.
+Other displays, ultrawide setups, arbitrary live aspect-ratio changes, and split-screen remain unverified.
+
 ## Changes in 0.2.2
 
 - Remove visible tile seams from loading and menu artwork, and the horizontal sky seam during races, confirmed at Enhanced 3×.

@@ -43,6 +43,13 @@ int main(int argc, char* argv[])
         win32::File::setDataDirectory(exeDir.c_str());
         win32::File::setCdDirectory(exeDir.c_str());
     }
+#ifdef __APPLE__
+    // Use desktop-sized borderless fullscreen rather than a separate Cocoa
+    // Space, so normal app activation restores the same visible game window.
+    SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
+    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+    SDL_SetHint(SDL_HINT_WINDOW_ALLOW_TOPMOST, "0");
+#endif
     if (!SDL_Init(SDL_INIT_EVENTS|SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_JOYSTICK)) {
         SDL_Log("SDL initialization failed: %s", SDL_GetError());
         return 1;

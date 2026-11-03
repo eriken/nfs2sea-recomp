@@ -27,6 +27,16 @@ height. They retain the original artwork and 4:3 proportions; 2× is a useful
 starting point. Settings apply on the next launch without rebuilding the game.
 Enable **Fullscreen**, or press **Option–Return** during play to switch between
 fullscreen and windowed mode. Windows support Retina pixel density.
+Enable **Widescreen races** for a wider horizontal race view with the original
+camera scale and proportions. The HUD, mirror, and map adapt to the wider view;
+menus and loading artwork retain their original 4:3 layout. The race aspect
+ratio is chosen from the window at launch. Arbitrary live aspect-ratio changes,
+other displays, ultrawide setups, and split-screen remain unverified.
+
+Fullscreen uses a borderless window on the current desktop so app switching
+returns to the game. Its menu bar and Dock hide while the game is active;
+Option–Return still toggles modes. Selecting the launcher while playing
+brings the game forward.
 
 The launcher extracts the original icon from your ISO for its header and for both
 running apps’ Dock icons. The download and Finder use an independently drawn
@@ -34,6 +44,8 @@ fallback icon; original game artwork stays in your private library.
 
 Game files and saves stay in `~/Library/Application Support/NFS2SEA`.
 The release contains only the launcher, translator, runtime and supporting libraries.
+The privately compiled game is placed in a local macOS app bundle for Dock and
+app-switching integration; it is not included in the download.
 The launcher hides while the game runs and returns when it closes. Exit to System
 uses a native confirmation to avoid the original menu confirmation freezing.
 

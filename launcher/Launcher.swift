@@ -25,6 +25,16 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    func activateRunningGame() {
+        guard busy, status == "Running Need for Speed II SE…",
+              let game = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.eriken.nfs2sea-game").first,
+              !game.isTerminated else { return }
+        // Both Dock icons represent the user's current play session. Selecting
+        // the hidden launcher should return to the game, including its Space.
+        NSApp.hide(nil)
+        game.activate(options: [.activateAllWindows])
+    }
+
     func chooseISO() {
         let picker = NSOpenPanel()
         picker.title = "Choose your Need for Speed II SE ISO"
@@ -40,7 +50,7 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func launch(renderScale: Int, fullscreen: Bool) {
+    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
         error = nil
@@ -72,6 +82,7 @@ final class LauncherModel: ObservableObject {
                                   "--iso", iso.path, "--resources", resources.path,
                                   "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
                 if fullscreen { task.arguments?.append("--fullscreen") }
+                if widescreen { task.arguments?.append("--widescreen") }
                 task.standardOutput = pipe
                 task.standardError = pipe
                 try task.run()
@@ -128,6 +139,7 @@ final class LauncherModel: ObservableObject {
 }
 
 struct LauncherView: View {
+    @AppStorage("widescreen") private var widescreen = false
     @AppStorage("fullscreen") private var fullscreen = false
     @AppStorage("renderScale") private var renderScale = 1
     @StateObject private var model = LauncherModel()
@@ -161,6 +173,8 @@ struct LauncherView: View {
                 Text("Enhanced 3×").tag(3)
             }.disabled(model.busy)
             Toggle("Fullscreen", isOn: $fullscreen).disabled(model.busy)
+            Toggle("Widescreen races", isOn: $widescreen).disabled(model.busy)
+            Text("Menus keep their original 4:3 layout.").font(.caption).foregroundStyle(.secondary)
             Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
             Text("Higher settings sharpen 3D edges. Original textures and menu artwork retain their original detail.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -179,13 +193,16 @@ struct LauncherView: View {
                 }
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
-                Button("Launch") { model.launch(renderScale: renderScale, fullscreen: fullscreen) }
+                Button("Launch") { model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(model.iso == nil || model.busy)
             }
         }
         .padding(28).frame(width: 540)
         .task { if model.iso == nil { model.chooseISO() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.activateRunningGame()
+        }
     }
 }
 
