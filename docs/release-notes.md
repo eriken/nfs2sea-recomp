@@ -1,3 +1,7 @@
+## Changes in 0.3.4
+
+- Fix keyboard text entry when saving a post-race time with a player name.
+
 ## Changes in 0.3.3
 
 - Show the release version in the launcher title bar and the windowed game title.

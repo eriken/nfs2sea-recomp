@@ -120,6 +120,8 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
                 w=std::max(w,int(std::lround(double(h)*mode->w/mode->h)));
         }
         if (s_glideWindow) {
+            // SDL3 requires explicit text input activation for WM_CHAR events.
+            SDL_StartTextInput(s_glideWindow);
             SDL_SetWindowTitle(s_glideWindow, title);
             SDL_SetWindowSize(s_glideWindow, w, h);
             sizeWindowForDisplay(s_glideWindow, w, h);
@@ -129,6 +131,7 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         }
         SDL_Window* created = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (created) {
+            SDL_StartTextInput(created);
             sizeWindowForDisplay(created, w, h);
             if (const char* iconPath = SDL_getenv("NFS2SEA_ICON")) {
                 if (auto* icon = SDL_LoadBMP(iconPath)) {
