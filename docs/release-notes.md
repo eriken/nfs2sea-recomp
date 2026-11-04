@@ -1,3 +1,7 @@
+## Changes in 0.3.3
+
+- Show the release version in the launcher title bar and the windowed game title.
+
 ## Changes in 0.3.2
 
 - Accept CUE/BIN disc images in the launcher alongside ISO images. Select the CUE file, or a BIN with a matching CUE basename.

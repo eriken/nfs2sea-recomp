@@ -192,6 +192,8 @@ def main():
                 print('ICON: ' + str(icon), flush=True)
             status('Running Need for Speed II SE…')
             game_env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(args.render_scale), NFS2SEA_FULLSCREEN="1" if args.fullscreen else "0")
+            release = json.loads((args.resources / 'release.json').read_text())
+            game_env['NFS2SEA_VERSION'] = release['version']
             game_env.pop('NFS2SEA_WINDOW_HEIGHT_PERCENT', None)
             if not args.fullscreen:
                 game_env['NFS2SEA_WINDOW_HEIGHT_PERCENT'] = ('55', '70', '85')[args.render_scale - 1]

@@ -208,8 +208,16 @@ struct LauncherView: View {
 
 @main
 struct NFS2SEALauncher: App {
+    private var windowTitle: String {
+        guard let url = Bundle.main.url(forResource: "release", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = release["version"] as? String else { return "Need for Speed II SE" }
+        return "Need for Speed II SE · \(version)"
+    }
+
     var body: some Scene {
-        Window("Need for Speed II SE", id: "launcher") { LauncherView() }
+        Window(windowTitle, id: "launcher") { LauncherView() }
             .windowResizability(.contentSize)
     }
 }

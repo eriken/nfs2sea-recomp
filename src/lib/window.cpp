@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <string>
 
 #define WM_KEYDOWN  0x0100
 #define WM_KEYUP    0x0101
@@ -107,6 +108,12 @@ static void sizeWindowForDisplay(SDL_Window* window, int baseWidth, int baseHeig
 
 Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
     :   m_window(onMainThread([&] {
+        std::string versionedTitle = title ? title : "Need for Speed II SE";
+        if (const char* version = SDL_getenv("NFS2SEA_VERSION")) {
+            versionedTitle += " · ";
+            versionedTitle += version;
+        }
+        title = versionedTitle.c_str();
         const char* wide=SDL_getenv("NFS2SEA_WIDESCREEN");
         if (wide && std::strcmp(wide,"1")==0) {
             if (const auto* mode=SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()))
