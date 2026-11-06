@@ -1,3 +1,7 @@
+## Changes in 0.3.5
+
+- Add a saved launcher option to disable the demo that starts when the main menu is idle.
+
 ## Changes in 0.3.4
 
 - Fix keyboard text entry when saving a post-race time with a player name.

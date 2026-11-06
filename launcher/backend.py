@@ -177,6 +177,7 @@ def main():
     parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
     parser.add_argument('--fullscreen', action='store_true')
     parser.add_argument('--widescreen', action='store_true')
+    parser.add_argument('--disable-idle-demo', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
     args = parser.parse_args()
     args.cache_root.mkdir(parents=True, exist_ok=True)
@@ -198,6 +199,7 @@ def main():
             if not args.fullscreen:
                 game_env['NFS2SEA_WINDOW_HEIGHT_PERCENT'] = ('55', '70', '85')[args.render_scale - 1]
             game_env['NFS2SEA_WIDESCREEN'] = '1' if args.widescreen else '0'
+            game_env['NFS2SEA_DISABLE_IDLE_DEMO'] = '1' if args.disable_idle_demo else '0'
             game_env['NFS2SEA_ICON'] = str(directory / 'Game.bmp') if (directory / 'Game.bmp').is_file() else str(args.resources.resolve() / 'Launcher.bmp')
             executable = game_bundle(directory, args.resources.resolve(), log)
             result = subprocess.run([str(executable), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)

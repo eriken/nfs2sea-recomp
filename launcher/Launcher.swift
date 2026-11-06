@@ -50,7 +50,7 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool) {
+    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool, disableIdleDemo: Bool) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
         error = nil
@@ -83,6 +83,7 @@ final class LauncherModel: ObservableObject {
                                   "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
                 if fullscreen { task.arguments?.append("--fullscreen") }
                 if widescreen { task.arguments?.append("--widescreen") }
+                if disableIdleDemo { task.arguments?.append("--disable-idle-demo") }
                 task.standardOutput = pipe
                 task.standardError = pipe
                 try task.run()
@@ -142,6 +143,7 @@ struct LauncherView: View {
     @AppStorage("widescreen") private var widescreen = false
     @AppStorage("fullscreen") private var fullscreen = false
     @AppStorage("renderScale") private var renderScale = 1
+    @AppStorage("disableIdleDemo") private var disableIdleDemo = false
     @StateObject private var model = LauncherModel()
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -178,6 +180,7 @@ struct LauncherView: View {
             Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
             Text("Higher settings sharpen 3D edges and use a larger window when fullscreen is off. Original textures and menu artwork retain their original detail.")
                 .font(.caption).foregroundStyle(.secondary)
+            Toggle("Disable idle demo", isOn: $disableIdleDemo).disabled(model.busy)
             VStack(alignment: .leading, spacing: 8) {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.status).font(.callout)
@@ -193,7 +196,9 @@ struct LauncherView: View {
                 }
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
-                Button("Launch") { model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen) }
+                Button("Launch") {
+                    model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen, disableIdleDemo: disableIdleDemo)
+                }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(model.iso == nil || model.busy)
             }
