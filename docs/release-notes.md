@@ -1,3 +1,7 @@
+## Changes in 0.3.6
+
+- Add a saved **Skip intro on launch** option to bypass the EA intro movie when the game starts.
+
 ## Changes in 0.3.5
 
 - Add a saved launcher option to disable the demo that starts when the main menu is idle.

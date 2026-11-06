@@ -61,25 +61,21 @@ def install_widescreen_hook(generated):
 
 
 
-def install_idle_demo_hook(generated):
-    # The timeout falls through to demo setup. Use the original menu path
-    # taken when the timeout has not elapsed.
-    target = '    // 0040d731  e86a7fffff             -call 0x4056a0'
+def install_playback_skip(generated, target, continuation, setting):
     matches = []
     for path in generated.glob('*.cpp'):
         source = path.read_text()
         if target in source:
             matches.append((path, source))
     if len(matches) != 1 or matches[0][1].count(target) != 1:
-        raise RuntimeError('Expected exactly one supported idle demo hook target.')
+        raise RuntimeError(f'Expected exactly one supported playback hook target for {setting}.')
     path, source = matches[0]
-    menu_path = 'L_0x0040dac8'
-    if source.count(menu_path + ':') != 1:
-        raise RuntimeError('Expected exactly one supported menu continuation.')
+    if source.count(continuation + ':') != 1:
+        raise RuntimeError(f'Expected exactly one supported playback continuation for {setting}.')
     guard = (
         '    {\n'
-        '        const char* disabled = std::getenv("NFS2SEA_DISABLE_IDLE_DEMO");\n'
-        '        if (disabled && std::strcmp(disabled, "1") == 0) goto ' + menu_path + ';\n'
+        f'        const char* disabled = std::getenv("{setting}");\n'
+        f'        if (disabled && std::strcmp(disabled, "1") == 0) goto {continuation};\n'
         '    }\n'
     )
     path.write_text('#include <cstdlib>\n#include <cstring>\n' + source.replace(target, guard + target, 1))
@@ -132,7 +128,12 @@ def main():
     generated = output / 'src/nfs2sea/disassembly'
     install_exit_dialog_hook(generated)
     install_widescreen_hook(generated)
-    install_idle_demo_hook(generated)
+    # Follow the original menu path taken before the idle timeout.
+    install_playback_skip(generated, '    // 0040d731  e86a7fffff             -call 0x4056a0',
+                          'L_0x0040dac8', 'NFS2SEA_DISABLE_IDLE_DEMO')
+    # Bypass the title movie and its audio setup, then continue startup.
+    install_playback_skip(generated, '    // 004081e8  e813c50600             -call 0x474700',
+                          'L_0x004081fc', 'NFS2SEA_SKIP_INTRO')
     files = sorted(str(p.relative_to(output)) for p in generated.iterdir() if p.suffix in ('.cpp', '.h'))
     # Remove only stale source files listed by our own prior manifest.
     for relative in old_files:

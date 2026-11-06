@@ -50,7 +50,7 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool, disableIdleDemo: Bool) {
+    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool, disableIdleDemo: Bool, skipIntro: Bool) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
         error = nil
@@ -84,6 +84,7 @@ final class LauncherModel: ObservableObject {
                 if fullscreen { task.arguments?.append("--fullscreen") }
                 if widescreen { task.arguments?.append("--widescreen") }
                 if disableIdleDemo { task.arguments?.append("--disable-idle-demo") }
+                if skipIntro { task.arguments?.append("--skip-intro") }
                 task.standardOutput = pipe
                 task.standardError = pipe
                 try task.run()
@@ -144,6 +145,7 @@ struct LauncherView: View {
     @AppStorage("fullscreen") private var fullscreen = false
     @AppStorage("renderScale") private var renderScale = 1
     @AppStorage("disableIdleDemo") private var disableIdleDemo = false
+    @AppStorage("skipIntro") private var skipIntro = false
     @StateObject private var model = LauncherModel()
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -180,6 +182,7 @@ struct LauncherView: View {
             Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
             Text("Higher settings sharpen 3D edges and use a larger window when fullscreen is off. Original textures and menu artwork retain their original detail.")
                 .font(.caption).foregroundStyle(.secondary)
+            Toggle("Skip intro on launch", isOn: $skipIntro).disabled(model.busy)
             Toggle("Disable idle demo", isOn: $disableIdleDemo).disabled(model.busy)
             VStack(alignment: .leading, spacing: 8) {
                 if model.busy { ProgressView().controlSize(.small) }
@@ -197,7 +200,7 @@ struct LauncherView: View {
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
                 Button("Launch") {
-                    model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen, disableIdleDemo: disableIdleDemo)
+                    model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
                 }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(model.iso == nil || model.busy)
