@@ -1,3 +1,8 @@
+## Changes in 0.3.7
+
+- Keep in-game settings, saves, and replays in one shared folder per disc image across launcher updates.
+- On first launch, copy the most recently modified game data for that disc into the shared folder and keep the older copies on disk.
+
 ## Changes in 0.3.6
 
 - Add a saved **Skip intro on launch** option to bypass the EA intro movie when the game starts.

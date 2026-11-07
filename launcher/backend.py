@@ -2,6 +2,8 @@
 """Private disc-image import/build/launch backend; never downloads game material."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -10,6 +12,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from disc_image import open_disc_image
 
@@ -42,10 +45,30 @@ def cache_valid(directory, iso_hash, build_id):
         manifest = json.loads((directory / 'installation.json').read_text())
         binary = directory / 'bin/nfs2sea'
         return (manifest['iso_sha256'] == iso_hash and manifest['build_id'] == build_id
-                and binary.is_file() and (directory / 'GameData/install.win').is_file()
+                and binary.is_file()
                 and digest(binary) == manifest['binary_sha256'])
     except (OSError, ValueError, KeyError):
         return False
+
+
+def latest_legacy_game_data(installations, iso_hash):
+    candidates = (data for data in installations.glob(iso_hash + '-*/GameData')
+                  if (data / 'install.win').is_file())
+
+    def last_modified(data):
+        # Disc files retain their original timestamps, while game writes update them.
+        return max(path.stat().st_mtime_ns for path in data.rglob('*') if path.is_file()), data.parent.name
+
+    return max(candidates, key=last_modified, default=None)
+
+
+@contextmanager
+def stage_game_data(destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.import-', dir=destination.parent) as temporary:
+        staged = Path(temporary) / 'GameData'
+        yield staged
+        staged.rename(destination)
 
 
 def prepare(image, resources, cache_root, log):
@@ -63,10 +86,21 @@ def prepare_iso(iso, resources, cache_root, log):
     build_id = configuration['build_id']
     status('Checking your disc image…')
     iso_hash = digest(iso)
-    directory = cache_root / 'Installations' / (iso_hash + '-' + build_id[:12])
-    if cache_valid(directory, iso_hash, build_id):
+    installations = cache_root / 'Installations'
+    directory = installations / (iso_hash + '-' + build_id[:12])
+    game_data = installations / iso_hash / 'GameData'
+    if not game_data.exists():
+        legacy = latest_legacy_game_data(installations, iso_hash)
+        if legacy is not None:
+            status('Bringing your existing game data and saves forward…')
+            with stage_game_data(game_data) as staged:
+                shutil.copytree(legacy, staged)
+    if game_data.exists() and not (game_data / 'install.win').is_file():
+        print('Incomplete game data: ' + str(game_data), file=log)
+        raise RuntimeError('Your shared game data is incomplete. Open the log for details.')
+    if game_data.is_dir() and cache_valid(directory, iso_hash, build_id):
         status('Using your prepared game.')
-        return directory
+        return directory, game_data
     directory.mkdir(parents=True, exist_ok=True)
     source = resources / 'Source'
     env = dict(os.environ)
@@ -95,10 +129,11 @@ def prepare_iso(iso, resources, cache_root, log):
         status('Preparing the accelerated game from your disc image…')
         run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
              '--output', directory / 'generated'], log, env)
-        if not (directory / 'GameData').exists():
+        if not game_data.exists():
             status('Copying game files to your private library…')
-            run([sys.executable, source / 'tools/prepare_game_data.py', '--cd-root', mount,
-                 '--output', directory / 'GameData'], log, env)
+            with stage_game_data(game_data) as staged:
+                run([sys.executable, source / 'tools/prepare_game_data.py', '--cd-root', mount,
+                     '--output', staged], log, env)
     finally:
         if device:
             subprocess.run(['/usr/bin/hdiutil', 'detach', device], stdout=log, stderr=subprocess.STDOUT)
@@ -131,7 +166,7 @@ def prepare_iso(iso, resources, cache_root, log):
     (directory / 'installation.json').write_text(json.dumps({
         'iso_sha256': iso_hash, 'build_id': build_id, 'binary_sha256': digest(binary)
     }, indent=2) + '\n')
-    return directory
+    return directory, game_data
 
 
 def game_bundle(directory, resources, log):
@@ -183,9 +218,15 @@ def main():
     args = parser.parse_args()
     args.cache_root.mkdir(parents=True, exist_ok=True)
     log_path = args.cache_root / 'launcher.log'
-    with log_path.open('w') as log:
+    with (args.cache_root / 'launcher.lock').open('a') as lock, log_path.open('a') as log:
         try:
-            directory = prepare(args.image.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('ERROR: The game is already running or being prepared. Close it before trying again.', flush=True)
+            return 1
+        log.truncate(0)
+        try:
+            directory, game_data = prepare(args.image.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
             if args.prepare_only:
                 status('Your game is ready.')
                 return 0
@@ -204,7 +245,8 @@ def main():
             game_env['NFS2SEA_SKIP_INTRO'] = '1' if args.skip_intro else '0'
             game_env['NFS2SEA_ICON'] = str(directory / 'Game.bmp') if (directory / 'Game.bmp').is_file() else str(args.resources.resolve() / 'Launcher.bmp')
             executable = game_bundle(directory, args.resources.resolve(), log)
-            result = subprocess.run([str(executable), str(directory / 'GameData')], stdout=log, stderr=subprocess.STDOUT, env=game_env)
+            result = subprocess.run([str(executable), str(game_data)], stdout=log, stderr=subprocess.STDOUT,
+                                    env=game_env, pass_fds=(lock.fileno(),))
             if result.returncode:
                 raise RuntimeError('The game quit unexpectedly. Open the log for details.')
             status('Ready to launch again.')

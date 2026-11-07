@@ -2,6 +2,7 @@
 import importlib.util
 import sys
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,10 +21,8 @@ class LauncherCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'bin').mkdir()
-            (root / 'GameData').mkdir()
             binary = root / 'bin/nfs2sea'
             binary.write_bytes(b'test fixture')
-            (root / 'GameData/install.win').write_text('fixture')
             (root / 'installation.json').write_text(json.dumps({'iso_sha256': 'disc', 'build_id': 'build', 'binary_sha256': backend.digest(binary)}))
             self.assertTrue(backend.cache_valid(root, 'disc', 'build'))
             self.assertFalse(backend.cache_valid(root, 'other-disc', 'build'))
@@ -37,6 +36,72 @@ class LauncherCacheTests(unittest.TestCase):
             self.assertFalse(backend.cache_valid(root, 'disc', 'build'))
             (root / 'installation.json').write_text('{incomplete')
             self.assertFalse(backend.cache_valid(root, 'disc', 'build'))
+
+
+    def test_builds_share_game_data_and_migrate_latest_legacy_state_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            iso = root / 'disc.iso'
+            iso.write_bytes(b'disc fixture')
+            iso_hash = backend.digest(iso)
+            resources = root / 'resources'
+            resources.mkdir()
+            release = resources / 'release.json'
+            installations = root / 'Installations'
+
+            def make_build(build_id):
+                directory = installations / (iso_hash + '-' + build_id[:12])
+                binary = directory / 'bin/nfs2sea'
+                binary.parent.mkdir(parents=True)
+                binary.write_text(build_id)
+                (directory / 'installation.json').write_text(json.dumps({
+                    'iso_sha256': iso_hash, 'build_id': build_id, 'binary_sha256': backend.digest(binary),
+                }))
+                return directory
+
+            first = make_build('first')
+            second = make_build('second')
+            for directory, modified in ((first, 200), (second, 100)):
+                old_data = directory / 'GameData'
+                old_data.mkdir()
+                marker = old_data / 'install.win'
+                marker.write_text('fixture')
+                save = old_data / 'save.dat'
+                save.write_text(directory.name)
+                os.utime(marker, (1, 1))
+                os.utime(save, (modified, modified))
+            unrelated = installations / 'different-disc-third' / 'GameData'
+            unrelated.mkdir(parents=True)
+            (unrelated / 'install.win').write_text('different disc fixture')
+
+            release.write_text(json.dumps({'build_id': 'second'}))
+            with mock.patch.object(backend.subprocess, 'check_output') as mount:
+                build, data = backend.prepare_iso(iso, resources, root, io.StringIO())
+                self.assertEqual(build, second)
+                self.assertEqual(data, installations / iso_hash / 'GameData')
+                self.assertEqual((data / 'save.dat').read_text(), first.name)
+                (data / 'save.dat').write_text('progress after migration')
+
+                release.write_text(json.dumps({'build_id': 'first'}))
+                self.assertEqual(backend.prepare_iso(iso, resources, root, io.StringIO()), (first, data))
+                self.assertEqual((data / 'save.dat').read_text(), 'progress after migration')
+                self.assertEqual((first / 'GameData/save.dat').read_text(), first.name)
+                self.assertEqual((second / 'GameData/save.dat').read_text(), second.name)
+                mount.assert_not_called()
+
+    def test_interrupted_game_data_import_leaves_no_partial_installation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary) / 'disc' / 'GameData'
+            with self.assertRaises(OSError):
+                with backend.stage_game_data(data) as staged:
+                    staged.mkdir()
+                    (staged / 'install.win').write_text('fixture')
+                    raise OSError('interrupted copy')
+            self.assertFalse(data.exists())
+            with backend.stage_game_data(data) as staged:
+                staged.mkdir()
+                (staged / 'install.win').write_text('fixture')
+            self.assertTrue((data / 'install.win').is_file())
 
 
 class GameBundleTests(unittest.TestCase):
