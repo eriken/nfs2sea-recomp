@@ -1,3 +1,7 @@
+## Changes in 0.3.9
+
+- Hide the mouse pointer while the fullscreen game has focus. Restore it when you switch away or return to windowed mode.
+
 ## Changes in 0.3.8
 
 - Connect or reconnect a gamepad after launch and use the bindings already saved in your profile.
