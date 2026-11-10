@@ -372,45 +372,6 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
                             result->wParam = sym & ~0x20;
                     }
                     return 1;
-                case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
-                case SDL_EVENT_JOYSTICK_BUTTON_UP:
-                    {
-                        if (event.jbutton.which == 0)
-                        {
-                            if (event.jbutton.button == 7)
-                            {
-                                /* simulate Enter */
-                                result->wParam = DWORD(SDLK_RETURN);
-                                result->lParam = 1 | s_scancodeTable[SDL_SCANCODE_RETURN] << 16;
-                            }
-                            else if (event.jbutton.button == 6)
-                            {
-                                /* simulate Escape */
-                                result->wParam = DWORD(SDLK_ESCAPE);
-                                result->lParam = 1 | s_scancodeTable[SDL_SCANCODE_ESCAPE] << 16;
-                            }
-                            else
-                            {
-                                /* simulate Space */
-                                result->wParam = DWORD(SDLK_SPACE);
-                                result->lParam = 1 | s_scancodeTable[SDL_SCANCODE_SPACE] << 16;
-                            }
-                            result->message = event.jbutton.down ? WM_KEYDOWN : WM_KEYUP;
-                            result->hWindow = event.user.windowID;
-
-                            if (event.jbutton.down)
-                            {
-                                SDL_Event event2;
-                                event2.type = g_wmCharEvent;
-                                event2.user.data1 = reinterpret_cast<void*>(static_cast<intptr_t>(result->wParam));
-                                event2.user.data2 = reinterpret_cast<void*>(static_cast<intptr_t>(result->lParam));
-                                SDL_PushEvent(&event2);
-                            }
-
-                            return 1;
-                        }
-                    }
-                    break;
                 case SDL_EVENT_JOYSTICK_AXIS_MOTION:
                     if (event.jaxis.which == 0)
                     {

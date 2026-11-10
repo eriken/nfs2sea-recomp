@@ -34,6 +34,7 @@ class Mouse : public Input
 struct GamepadState
 {
     x86::reg64  buttons;
+    x86::reg64  triggerButtons;
     x86::sreg16 axes[10];
     x86::reg8   hats[10];
 };
@@ -41,6 +42,8 @@ struct GamepadState
 class Gamepad : public Input
 {
 public:
+    static constexpr int directInputButtonCount = 16;
+
     Gamepad(x86::reg32 gamepadIndex);
     ~Gamepad();
 
@@ -49,10 +52,23 @@ public:
 
     static x86::reg32 getCount();
 
-    GamepadState getState() const;
+    GamepadState getState();
+    static bool isMenuConfirmPressed(x86::reg32 gamepadIndex);
     static void updateKeys();
 private:
-    SDL_Joystick* m_joystick;
+    void refreshJoystick();
+    void configureGamepadBindings();
+    void closeJoystick();
+    bool getMenuConfirm() const;
+
+    x86::reg32 m_index;
+    SDL_Joystick* m_joystick = nullptr;
+    SDL_Gamepad* m_gamepad = nullptr;
+    x86::reg64 m_triggerButtons[2]{};
+    int m_buttonCount = 0;
+    SDL_GUID m_guid{};
+    bool m_hasGuid = false;
+    bool m_legacyBackAvailable = true;
 };
 
 }

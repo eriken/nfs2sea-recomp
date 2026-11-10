@@ -81,6 +81,30 @@ def install_playback_skip(generated, target, continuation, setting):
     path.write_text('#include <cstdlib>\n#include <cstring>\n' + source.replace(target, guard + target, 1))
 
 
+def install_gamepad_hooks(generated):
+    hooks = {
+        # The original binding loop treats a full 16-bit mask as -1.
+        '    // 004043f8  39d8                   +cmp eax, ebx':
+            '    cpu.ebx = win32::Gamepad::directInputButtonCount;\n{}',
+        # Both menu routines poll controller buttons directly.
+        '    // 00405a94  85c0                   +test eax, eax':
+            '    cpu.eax = win32::Gamepad::isMenuConfirmPressed(cpu.ecx);\n{}',
+        'L_0x00475fc9:':
+            '{}\n    cpu.flags.zf = !win32::Gamepad::isMenuConfirmPressed(cpu.esi);',
+    }
+    sources = {path: path.read_text() for path in generated.glob('*.cpp')}
+    changed = set()
+    for target, replacement in hooks.items():
+        matches = [path for path, source in sources.items() if target in source]
+        if len(matches) != 1 or sources[matches[0]].count(target) != 1:
+            raise RuntimeError(f'Expected exactly one supported controller hook at {target.strip()}.')
+        path = matches[0]
+        sources[path] = sources[path].replace(target, replacement.format(target), 1)
+        changed.add(path)
+    for path in changed:
+        path.write_text('#include <lib/gamepad.h>\n' + sources[path])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', required=True, type=Path, help='Original NFS2SEA.EXE (3dfx version)')
@@ -128,6 +152,7 @@ def main():
     generated = output / 'src/nfs2sea/disassembly'
     install_exit_dialog_hook(generated)
     install_widescreen_hook(generated)
+    install_gamepad_hooks(generated)
     # Follow the original menu path taken before the idle timeout.
     install_playback_skip(generated, '    // 0040d731  e86a7fffff             -call 0x4056a0',
                           'L_0x0040dac8', 'NFS2SEA_DISABLE_IDLE_DEMO')

@@ -1,3 +1,9 @@
+## Changes in 0.3.8
+
+- Connect or reconnect a gamepad after launch and use the bindings already saved in your profile.
+- Bind face buttons and analog triggers in the Controls menu. Each trigger can be assigned as a separate button.
+- Use A to confirm menu selections. Other buttons are still available for racing and remapping.
+
 ## Changes in 0.3.7
 
 - Keep in-game settings, saves, and replays in one shared folder per disc image across launcher updates.

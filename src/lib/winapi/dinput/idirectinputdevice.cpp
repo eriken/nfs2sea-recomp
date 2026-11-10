@@ -194,9 +194,10 @@ HRESULT IDirectInputDevice::GetDeviceState(WinApplication* app, x86::CPU& cpu,
         state->rgdwPOV[1] = -1;
         state->rgdwPOV[2] = -1;
         state->rgdwPOV[3] = -1;
-        for (int button = 0; button < 16; ++button)
+        const auto buttons = gpState.buttons | gpState.triggerButtons;
+        for (int button = 0; button < Gamepad::directInputButtonCount; ++button)
         {
-            state->rgbButtons[button] = (gpState.buttons & (1ll<<button)) ? 0x80 : 0x00;
+            state->rgbButtons[button] = (buttons & (x86::reg64{1} << button)) ? 0x80 : 0x00;
         }
     }
     app->lockContext(cpu);

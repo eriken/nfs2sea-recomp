@@ -72,7 +72,8 @@ HRESULT IDirectInput2::EnumDevices(WinApplication* app, x86::CPU& cpu,
         MemMap mem(1024);
         DIDEVICEINSTANCE* device = &app->getMemory<DIDEVICEINSTANCE>(mem.getBlockStart());
         device->dwSize = sizeof(DIDEVICEINSTANCE);
-        for (x86::reg16 deviceIndex = 0; deviceIndex < Gamepad::getCount(); ++deviceIndex)
+        const x86::reg32 deviceCount = Gamepad::getCount();
+        for (x86::reg16 deviceIndex = 0; deviceIndex < deviceCount; ++deviceIndex)
         {
             device->dwDevType = dwDevType;
             device->guidInstance = s_joystickGUID;

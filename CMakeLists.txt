@@ -49,6 +49,11 @@ if(BUILD_TESTING)
     target_link_libraries(mainthread_shutdown_test PRIVATE SDL3::SDL3)
     add_test(NAME mainthread_shutdown COMMAND mainthread_shutdown_test)
     set_tests_properties(mainthread_shutdown PROPERTIES TIMEOUT 10)
+
+    add_executable(gamepad_hotplug_test tests/gamepad_hotplug.cpp)
+    target_link_libraries(gamepad_hotplug_test PRIVATE nfs_core)
+    add_test(NAME gamepad_hotplug COMMAND gamepad_hotplug_test)
+    set_tests_properties(gamepad_hotplug PROPERTIES TIMEOUT 10 SKIP_RETURN_CODE 77)
 endif()
 
 option(BUILD_GRAPHICS_TESTS "Build local GPU regression tests (requires a display)" OFF)
