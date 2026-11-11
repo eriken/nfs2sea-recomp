@@ -60,7 +60,8 @@ The release contains only the launcher, translator, runtime and supporting libra
 The privately compiled game is placed in a local macOS app bundle for Dock and
 app-switching integration; it is not included in the download.
 The launcher hides while the game runs and returns when it closes. Exit to System
-uses a native confirmation to avoid the original menu confirmation freezing.
+uses the original in-game Yes/No confirmation, controlled with the stick and A
+or the keyboard.
 
 ## Status
 

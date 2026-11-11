@@ -1,3 +1,9 @@
+## Changes in 0.3.11
+
+- Restore the original in-game Yes/No confirmation when choosing Exit to System.
+- Confirm or cancel with the controller or keyboard, without switching to a macOS dialog or using the mouse.
+- Choosing No returns to the game; choosing Yes exits normally and returns to the launcher.
+
 ## Changes in 0.3.10
 
 - Improve left-stick menu navigation with a lower activation threshold and a separate release threshold to avoid jitter and missed boundary inputs.
