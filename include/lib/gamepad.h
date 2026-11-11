@@ -2,6 +2,7 @@
 #define LIB_GAMEPAD_H_
 
 #include <lib/winapp.h>
+#include <lib/menuaxis.h>
 #include <SDL3/SDL.h>
 
 
@@ -20,7 +21,7 @@ class Input : public GenericResource
 public:
     virtual x86::reg32 getButtonCount() const;
     virtual x86::reg32 getAxesCount() const;
-    static void poll();
+    static void poll(bool suppressMenuKeys = false);
 };
 
 class Keyboard : public Input
@@ -55,6 +56,7 @@ public:
     GamepadState getState();
     static bool isMenuConfirmPressed(x86::reg32 gamepadIndex);
     static void updateKeys();
+    static bool menuInputPressed();
 private:
     void refreshJoystick();
     void configureGamepadBindings();
@@ -69,6 +71,9 @@ private:
     SDL_GUID m_guid{};
     bool m_hasGuid = false;
     bool m_legacyBackAvailable = true;
+    MenuAxis m_menuAxes[2];
+    int m_menuDirections[2]{};
+    bool m_menuConfirmPressed = false;
 };
 
 }

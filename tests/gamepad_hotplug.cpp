@@ -84,8 +84,8 @@ int main()
         require(pressed.axes[0] == 31000 && pressed.buttons == (Uint64{1} << 63),
                 "The existing slot did not read the late controller");
 
-        for (int i = 0; i < 4; ++i)
-            win32::Gamepad::updateKeys();
+        win32::Input::poll(); // Keyboard/mouse polls must not suppress menu input.
+        win32::Gamepad::updateKeys();
         require(hasMenuAxis(31000), "The late controller did not generate menu input");
 
         require(SDL_DetachVirtualJoystick(id), "Could not detach the virtual pad");
@@ -136,7 +136,26 @@ int main()
         require(!win32::Gamepad::isMenuConfirmPressed(0), "B or Start confirmed the polled menu");
         require(!SDL_HasEvent(SDL_EVENT_KEY_DOWN), "B or Start generated a menu key press");
         require((pad.getState().buttons & 1) != 0, "B disappeared from gameplay input");
+        require(!win32::Gamepad::menuInputPressed(), "B or Start bypassed the menu repeat delay");
 
+        // A must bypass the native menu timer even while synthetic Enter is
+        // suppressed by DirectInput polling, and without a rendered frame.
+        for (int tap = 0; tap < 5; ++tap)
+        {
+            win32::Input::poll(true);
+            require(SDL_SetJoystickVirtualButton(joystick, 1, true), "Could not tap mapped A");
+            SDL_UpdateJoysticks();
+            require(win32::Gamepad::menuInputPressed(), "Fresh A tap did not bypass menu repeat delay");
+            require(win32::Gamepad::isMenuConfirmPressed(0), "Native menu missed mapped A");
+            require(!win32::Gamepad::menuInputPressed(), "Held A bypassed the repeat delay twice");
+            require(SDL_SetJoystickVirtualButton(joystick, 1, false), "Could not release mapped A");
+            SDL_UpdateJoysticks();
+            require(!win32::Gamepad::menuInputPressed(), "A release triggered a fresh menu press");
+            require(!win32::Gamepad::isMenuConfirmPressed(0), "Native confirmation stayed pressed after release");
+        }
+        // Let the existing synthetic-Enter checks run after suppression ends.
+        for (int frame = 0; frame < 3; ++frame)
+            win32::Gamepad::updateKeys();
         require(SDL_SetJoystickVirtualButton(joystick, 1, true), "Could not press A");
         win32::Gamepad::updateKeys();
         require(win32::Gamepad::isMenuConfirmPressed(0), "Mapped A did not confirm the polled menu");
@@ -148,6 +167,38 @@ int main()
         SDL_CloseJoystick(joystick);
         win32::Gamepad::updateKeys();
         require(hasMenuKey(SDL_EVENT_KEY_UP, SDLK_RETURN), "Disconnect did not release Enter");
+    }
+    {
+        win32::Gamepad pad(0);
+        const auto id = attachPad(6, 8);
+        pad.getState();
+        SDL_Joystick* joystick = SDL_OpenJoystick(id);
+        require(joystick != nullptr, "Could not open the rapid-tap pad");
+        require(!win32::Gamepad::menuInputPressed(), "Neutral pad triggered a fresh press");
+        for (int tap = 0; tap < 5; ++tap)
+        {
+            require(SDL_SetJoystickVirtualAxis(joystick, 1, 24000), "Could not push down");
+            SDL_UpdateJoysticks();
+            // No rendered frames or 30/40-tick delays between these taps.
+            require(win32::Gamepad::menuInputPressed(), "Rapid down tap failed to bypass menu repeat delay");
+            require(!win32::Gamepad::menuInputPressed(), "Held down bypassed the repeat delay twice");
+            require(pad.getState().axes[1] == 24000, "Menu sampling changed gameplay steering input");
+            require(SDL_SetJoystickVirtualAxis(joystick, 1, 0), "Could not centre the stick");
+            SDL_UpdateJoysticks();
+            require(!win32::Gamepad::menuInputPressed(), "Release triggered a new menu press");
+        }
+        require(SDL_SetJoystickVirtualAxis(joystick, 1, -24000), "Could not push up");
+        SDL_UpdateJoysticks();
+        require(win32::Gamepad::menuInputPressed(), "Up tap was lost");
+        require(SDL_SetJoystickVirtualAxis(joystick, 1, 24000), "Could not reverse down");
+        SDL_UpdateJoysticks();
+        require(win32::Gamepad::menuInputPressed(), "Direct reversal was lost");
+        require(SDL_SetJoystickVirtualAxis(joystick, 1, 15000), "Could not ease the stick");
+        SDL_UpdateJoysticks();
+        require(!win32::Gamepad::menuInputPressed(), "Threshold fluctuation counted as a fresh tap");
+        require(SDL_DetachVirtualJoystick(id), "Could not detach the rapid-tap pad");
+        require(!win32::Gamepad::menuInputPressed(), "Disconnect triggered a fresh press");
+        SDL_CloseJoystick(joystick);
     }
     SDL_Quit();
 }

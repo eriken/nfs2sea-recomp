@@ -44,6 +44,10 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(menu_axis_test tests/menu_axis.cpp)
+    target_include_directories(menu_axis_test PRIVATE include)
+    add_test(NAME menu_axis COMMAND menu_axis_test)
+
     add_executable(mainthread_shutdown_test tests/mainthread_shutdown.cpp)
     target_include_directories(mainthread_shutdown_test PRIVATE include)
     target_link_libraries(mainthread_shutdown_test PRIVATE SDL3::SDL3)

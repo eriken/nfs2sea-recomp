@@ -1,4 +1,5 @@
 #include <lib/window.h>
+#include <lib/menuaxis.h>
 #include <lib/mainthread.h>
 #include <lib/macpresentation.h>
 #include <lib/thread.h>
@@ -375,80 +376,28 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
                 case SDL_EVENT_JOYSTICK_AXIS_MOTION:
                     if (event.jaxis.which == 0)
                     {
-                        if (event.jaxis.axis == 0)
+                        if (event.jaxis.axis <= 1)
                         {
-                            static x86::sreg16 s_prevAxisValue = 0;
-                            if ((s_prevAxisValue > 30000) && (event.jaxis.value < 30000))
+                            static MenuAxis axes[2];
+                            static int previous[2]{};
+                            const unsigned axis = event.jaxis.axis;
+                            const int direction = axes[axis].update(event.jaxis.value);
+                            const auto pushDirection = [axis](int value, bool down) {
+                                SDL_Event key{};
+                                key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                                key.key.down = down;
+                                key.key.key = axis == 0 ? (value > 0 ? SDLK_RIGHT : SDLK_LEFT)
+                                                       : (value > 0 ? SDLK_DOWN : SDLK_UP);
+                                key.key.scancode = axis == 0 ? (value > 0 ? SDL_SCANCODE_RIGHT : SDL_SCANCODE_LEFT)
+                                                            : (value > 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP);
+                                SDL_PushEvent(&key);
+                            };
+                            if (direction != previous[axis])
                             {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_UP;
-                                kevent.key.key = SDLK_RIGHT;
-                                kevent.key.scancode = SDL_SCANCODE_RIGHT;
-                                SDL_PushEvent(&kevent);
+                                if (previous[axis]) pushDirection(previous[axis], false);
+                                if (direction) pushDirection(direction, true);
+                                previous[axis] = direction;
                             }
-                            if ((s_prevAxisValue < -30000) && (event.jaxis.value > -30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_UP;
-                                kevent.key.key = SDLK_LEFT;
-                                kevent.key.scancode = SDL_SCANCODE_LEFT;
-                                SDL_PushEvent(&kevent);
-                            }
-                            if ((s_prevAxisValue < 30000) && (event.jaxis.value > 30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_DOWN;
-                                kevent.key.key = SDLK_RIGHT;
-                                kevent.key.scancode = SDL_SCANCODE_RIGHT;
-                                SDL_PushEvent(&kevent);
-                            }
-                            if ((s_prevAxisValue > -30000) && (event.jaxis.value < -30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_DOWN;
-                                kevent.key.key = SDLK_LEFT;
-                                kevent.key.scancode = SDL_SCANCODE_LEFT;
-                                SDL_PushEvent(&kevent);
-                            }
-                            s_prevAxisValue = event.jaxis.value;
-                            break;
-                        }
-                        if (event.jaxis.axis == 1)
-                        {
-                            static x86::sreg16 s_prevAxisValue = 0;
-                            if ((s_prevAxisValue > 30000) && (event.jaxis.value < 30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_UP;
-                                kevent.key.key = SDLK_DOWN;
-                                kevent.key.scancode = SDL_SCANCODE_DOWN;
-                                SDL_PushEvent(&kevent);
-                            }
-                            if ((s_prevAxisValue < -30000) && (event.jaxis.value > -30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_UP;
-                                kevent.key.key = SDLK_UP;
-                                kevent.key.scancode = SDL_SCANCODE_UP;
-                                SDL_PushEvent(&kevent);
-                            }
-                            if ((s_prevAxisValue < 30000) && (event.jaxis.value > 30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_DOWN;
-                                kevent.key.key = SDLK_DOWN;
-                                kevent.key.scancode = SDL_SCANCODE_DOWN;
-                                SDL_PushEvent(&kevent);
-                            }
-                            if ((s_prevAxisValue > -30000) && (event.jaxis.value < -30000))
-                            {
-                                SDL_Event kevent;
-                                kevent.type = SDL_EVENT_KEY_DOWN;
-                                kevent.key.key = SDLK_UP;
-                                kevent.key.scancode = SDL_SCANCODE_UP;
-                                SDL_PushEvent(&kevent);
-                            }
-                            s_prevAxisValue = event.jaxis.value;
                             break;
                         }
                     }

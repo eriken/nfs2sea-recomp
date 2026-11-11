@@ -386,7 +386,9 @@ HRESULT IDirectInputDevice::Poll(WinApplication* app, x86::CPU& cpu)
     NFS2_USE(app);
     NFS2_USE(cpu);
     app->unlockContext(cpu);
-    Gamepad::poll();
+    // Only a polled controller needs to avoid duplicate synthetic menu keys.
+    // Keyboard/mouse polling must not blank controller navigation for 3 frames.
+    Input::poll(dynamic_cast<Gamepad*>(m_resource) != nullptr);
     app->lockContext(cpu);
     return 0;
 }

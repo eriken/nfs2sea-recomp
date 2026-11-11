@@ -10,7 +10,7 @@
 namespace win32
 {
 
-static x86::reg32 s_kbPoll = 3;
+static x86::reg32 s_kbPoll = 0;
 static GamepadState s_state;
 static bool s_menuConfirm;
 static bool s_menuBack;
@@ -42,11 +42,12 @@ void updateMenuKey(bool pressed, bool& previous, SDL_Keycode key, SDL_Scancode s
 }
 }
 
-void Input::poll()
+void Input::poll(bool suppressMenuKeys)
 {
     SDL_UpdateJoysticks();
     JoystickLock lock;
-    s_kbPoll = 3;
+    if (suppressMenuKeys)
+        s_kbPoll = 3;
 }
 
 void Gamepad::updateKeys()
@@ -81,6 +82,30 @@ void Gamepad::updateKeys()
     updateMenuKey(confirm, s_menuConfirm, SDLK_RETURN, SDL_SCANCODE_RETURN);
     updateMenuKey(back, s_menuBack, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
     s_state = state;
+}
+
+// Called on every native menu iteration, before its held-input repeat timer.
+// Fresh stick or A presses bypass that timer; held input keeps the game's repeat.
+bool Gamepad::menuInputPressed()
+{
+    JoystickLock lock;
+    bool pressed = false;
+    for (Gamepad* pad : s_gamepads)
+    {
+        const auto state = pad->getState();
+        const bool confirm = pad->getMenuConfirm();
+        if (confirm && !pad->m_menuConfirmPressed)
+            pressed = true;
+        pad->m_menuConfirmPressed = confirm;
+        for (unsigned axis = 0; axis < 2; ++axis)
+        {
+            const int direction = pad->m_menuAxes[axis].update(state.axes[axis]);
+            if (direction && direction != pad->m_menuDirections[axis])
+                pressed = true;
+            pad->m_menuDirections[axis] = direction;
+        }
+    }
+    return pressed;
 }
 
 bool Gamepad::isMenuConfirmPressed(x86::reg32 gamepadIndex)

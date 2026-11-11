@@ -1,3 +1,10 @@
+## Changes in 0.3.10
+
+- Improve left-stick menu navigation with a lower activation threshold and a separate release threshold to avoid jitter and missed boundary inputs.
+- Register fresh stick movements and A-button presses immediately instead of making them wait for the menu's held-input repeat delay.
+- Keep keyboard and mouse polling from temporarily suppressing controller menu input.
+- Add regression checks for rapid stick taps, repeated A presses, direction reversals, and threshold boundaries.
+
 ## Changes in 0.3.9
 
 - Hide the mouse pointer while the fullscreen game has focus. Restore it when you switch away or return to windowed mode.
