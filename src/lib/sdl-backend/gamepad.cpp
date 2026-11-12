@@ -84,10 +84,14 @@ void Gamepad::updateKeys()
     s_state = state;
 }
 
-// Called on every native menu iteration, before its held-input repeat timer.
-// Fresh stick or A presses bypass that timer; held input keeps the game's repeat.
+// Called at the start of every native menu iteration, before rendering can
+// synthesize keyboard events for the same controller movement. Fresh presses
+// bypass the native timer; held input keeps the game's repeat.
 bool Gamepad::menuInputPressed()
 {
+    // Native menus read the pad directly. Keep rendered frames from also
+    // injecting arrows/Enter, including menus that never call DirectInput::Poll.
+    Input::poll(true);
     JoystickLock lock;
     bool pressed = false;
     for (Gamepad* pad : s_gamepads)

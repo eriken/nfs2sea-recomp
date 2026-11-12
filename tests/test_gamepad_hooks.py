@@ -9,15 +9,15 @@ generate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generate)
 
 TARGETS = [
-    '    // 00405928  8b15c4155600           -mov edx, dword ptr [0x5615c4]',
-    '    // 0040598f  a1c4155600             -mov eax, dword ptr [0x5615c4]',
+    '    // 00405900  31c0                   -xor eax, eax',
+    '    // 00405950  52                     -push edx',
     '    // 004043f8  39d8                   +cmp eax, ebx',
     '    // 00405a94  85c0                   +test eax, eax',
     'L_0x00475fc9:',
 ]
 
 class GamepadHookTests(unittest.TestCase):
-    def test_fresh_press_checks_precede_both_menu_repeat_timers(self):
+    def test_controller_claim_precedes_rendering_and_keyboard_reads(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for index, target in enumerate(TARGETS):

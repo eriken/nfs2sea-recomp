@@ -72,12 +72,13 @@ def install_playback_skip(generated, target, continuation, setting):
 
 def install_gamepad_hooks(generated):
     hooks = {
-        # Sample fresh stick and A presses on every menu iteration. The original
-        # 30/40-tick timer is for held-input repeat, not separate button/stick taps.
-        '    // 00405928  8b15c4155600           -mov edx, dword ptr [0x5615c4]':
+        # Claim controller input before rendering or reading keyboard events. Otherwise
+        # a synthetic arrow can be handled first and the same stick movement can
+        # bypass the native repeat timer on the next iteration.
+        '    // 00405900  31c0                   -xor eax, eax':
             '    if (win32::Gamepad::menuInputPressed())\n'
             '        app->getMemory<x86::reg32>(0x4cffb4) = app->getMemory<x86::reg32>(0x5615c4) - 1;\n{}',
-        '    // 0040598f  a1c4155600             -mov eax, dword ptr [0x5615c4]':
+        '    // 00405950  52                     -push edx':
             '    if (win32::Gamepad::menuInputPressed())\n'
             '        app->getMemory<x86::reg32>(0x4cffb4) = app->getMemory<x86::reg32>(0x5615c4) - 1;\n{}',
         # The original binding loop treats a full 16-bit mask as -1.

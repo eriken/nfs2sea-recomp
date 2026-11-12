@@ -1,6 +1,7 @@
 #include <lib/gamepad.h>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 
 static void require(bool condition, const char* message)
 {
@@ -175,6 +176,24 @@ int main()
         SDL_Joystick* joystick = SDL_OpenJoystick(id);
         require(joystick != nullptr, "Could not open the rapid-tap pad");
         require(!win32::Gamepad::menuInputPressed(), "Neutral pad triggered a fresh press");
+        // Native menus render between input checks. A horizontal hold must not
+        // also inject an arrow key and then count as a fresh native press.
+        for (const Sint16 direction : {Sint16{24000}, Sint16{-24000}})
+        {
+            require(SDL_SetJoystickVirtualAxis(joystick, 0, direction), "Could not push horizontally");
+            SDL_UpdateJoysticks();
+            require(win32::Gamepad::menuInputPressed(), "Horizontal tap was lost before rendering");
+            for (int frame = 0; frame < 8; ++frame)
+            {
+                win32::Gamepad::updateKeys();
+                require(!hasMenuAxis(direction), "Native menu also generated a synthetic horizontal arrow");
+                require(!win32::Gamepad::menuInputPressed(), "Rendered horizontal hold counted as a second tap");
+            }
+            require(pad.getState().axes[0] == direction, "Menu suppression changed gameplay steering");
+            require(SDL_SetJoystickVirtualAxis(joystick, 0, 0), "Could not centre horizontally");
+            SDL_UpdateJoysticks();
+            require(!win32::Gamepad::menuInputPressed(), "Horizontal release triggered a press");
+        }
         for (int tap = 0; tap < 5; ++tap)
         {
             require(SDL_SetJoystickVirtualAxis(joystick, 1, 24000), "Could not push down");

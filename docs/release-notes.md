@@ -1,3 +1,9 @@
+## Changes in 0.3.12
+
+- Prevent a single left-stick movement from also generating an arrow key while the main menu polls the controller, which could skip a car or location.
+- Keep fresh stick taps responsive and preserve the existing held-input repeat delay.
+- Add regression checks for left and right holds across rendered frames.
+
 ## Changes in 0.3.11
 
 - Restore the original in-game Yes/No confirmation when choosing Exit to System.
