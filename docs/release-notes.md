@@ -1,3 +1,11 @@
+## Changes in 0.3.15
+
+- Honor the game's colour-key transparency commands across the shared renderer.
+- Use the requested alpha comparison and threshold instead of a fixed transparency cutoff.
+- Preserve transparency settings for queued geometry and keep rejected pixels from obscuring surfaces behind them.
+- Correct RGB565 colour expansion so texture colours match their transparency keys.
+- Add GPU transparency regression checks at 1×, 2× and 3× render scale.
+
 ## Changes in 0.3.14
 
 - Remember the last offline race mode, track, car, and opponent setup on the main menu.

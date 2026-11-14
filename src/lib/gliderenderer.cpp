@@ -38,6 +38,8 @@ static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
 static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation;
 static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv;
 static PFNGLUNIFORM1IPROC glUniform1i;
+static PFNGLUNIFORM4FPROC glUniform4f;
+static PFNGLUNIFORM2FPROC glUniform2f;
 static PFNGLACTIVETEXTUREPROC glActiveTexture;
 
 static PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers;
@@ -86,6 +88,9 @@ static const char g_glFragmentShader[] =
 
 "uniform sampler2D u_texture;"
 "uniform sampler2D u_palette;"
+"uniform vec4 u_chromaKey;" // RGB in bytes, W enables comparison.
+"uniform bool u_chromaTexture;"
+"uniform vec2 u_alphaTest;" // Glide comparison function and byte reference.
 ""
 "vec4 getColor(vec2 coords)"
 "{"
@@ -117,9 +122,20 @@ static const char g_glFragmentShader[] =
 "    vec4 c1 = mix(getColor(tex1), getColor(tex2), 0.5);"
 "    vec4 c2 = mix(getColor(tex3), getColor(tex4), 0.5);"
 "    vec4 textureColor = mix(c1, c2, 0.5);"
+// Chroma-key compares the color-combiner OTHER input before modulation.
+// Compare byte colors, independently of texture alpha and alpha blending.
+"    vec3 otherColor = u_chromaTexture ? textureColor.rgb : vec3(0.0);"
+"    if (u_chromaKey.w > 0.5 && all(equal(floor(otherColor * 255.0 + 0.5), u_chromaKey.rgb))) discard;"
 "    vec4 color = vec4(mix(v_color.rgb, v_color.rgb * textureColor.rgb, v_combine.s),"
 "                      mix(v_color.a, v_color.a * textureColor.a, v_combine.t));"
-"    if (color.a < 0.0625) discard;"
+// Alpha test operates on the alpha-combiner output, before blending/depth.
+"    float a = floor(clamp(color.a, 0.0, 1.0) * 255.0 + 0.5);"
+"    float f = u_alphaTest.x;"
+"    float r = u_alphaTest.y;"
+"    bool pass = (f == 1.0 && a < r) || (f == 2.0 && a == r) ||"
+"                (f == 3.0 && a <= r) || (f == 4.0 && a > r) ||"
+"                (f == 5.0 && a != r) || (f == 6.0 && a >= r) || f == 7.0;"
+"    if (!pass) discard;"
 "    gl_FragColor = color;"
 "}";
 
@@ -197,6 +213,10 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glUniformMatrix4fv);
     glUniform1i = (PFNGLUNIFORM1IPROC)SDL_GL_GetProcAddress("glUniform1i");
     NFS2_ASSERT(glUniform1i);
+    glUniform4f = (PFNGLUNIFORM4FPROC)SDL_GL_GetProcAddress("glUniform4f");
+    NFS2_ASSERT(glUniform4f);
+    glUniform2f = (PFNGLUNIFORM2FPROC)SDL_GL_GetProcAddress("glUniform2f");
+    NFS2_ASSERT(glUniform2f);
     glActiveTexture = (PFNGLACTIVETEXTUREPROC)SDL_GL_GetProcAddress("glActiveTexture");
     NFS2_ASSERT(glActiveTexture);
 
@@ -357,6 +377,9 @@ void GlideRenderer::compileShaders()
     m_attributes[4] = glGetAttribLocation(m_shaderProgram, "g_atlasInfo");
     m_attributes[5] = glGetAttribLocation(m_shaderProgram, "g_paletteMode");
     glUseProgram(m_shaderProgram);
+    m_chromaKeyUniform = glGetUniformLocation(m_shaderProgram, "u_chromaKey");
+    m_chromaTextureUniform = glGetUniformLocation(m_shaderProgram, "u_chromaTexture");
+    m_alphaTestUniform = glGetUniformLocation(m_shaderProgram, "u_alphaTest");
     glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(m_shaderProgram, "u_palette"), 1);
     glUseProgram(0);
@@ -413,11 +436,17 @@ void GlideRenderer::setClipWindow(x86::reg32 minX, x86::reg32 minY, x86::reg32 m
 
 void GlideRenderer::flush()
 {
+    if (!m_vertexCount || (!m_drawCalls.empty() && m_drawCalls.back().lastTriangle == m_vertexCount)) return;
     DrawCall dcall;
     dcall.depthEnabled = m_depthMode != 0;
     dcall.zTest = m_zTest;
     dcall.zBuffer = m_zBuffer;
     dcall.alphaBlend = m_alphaBlend;
+    dcall.chromaKeyEnabled = m_chromaKeyEnabled;
+    dcall.colorOtherTexture = m_colorOtherTexture;
+    dcall.chromaKey = m_chromaKey;
+    dcall.alphaTestFunction = m_alphaTestFunction;
+    dcall.alphaTestReference = m_alphaTestReference;
     dcall.blendFactors = m_blendFactors;
     dcall.lastTriangle = m_vertexCount;
     m_drawCalls.push_back(dcall);
@@ -493,6 +522,10 @@ void GlideRenderer::submitPending()
             }
             glDepthMask(it->zBuffer ? GL_TRUE : GL_FALSE);
             glBlendFuncSeparate(it->blendFactors[0], it->blendFactors[1], it->blendFactors[2], it->blendFactors[3]);
+            glUniform4f(m_chromaKeyUniform, (it->chromaKey >> 16) & 255,
+                        (it->chromaKey >> 8) & 255, it->chromaKey & 255, it->chromaKeyEnabled ? 1.f : 0.f);
+            glUniform1i(m_chromaTextureUniform, it->colorOtherTexture);
+            glUniform2f(m_alphaTestUniform, float(it->alphaTestFunction), float(it->alphaTestReference));
             glDrawArrays(GL_TRIANGLES, first, it->lastTriangle-first);
             first = it->lastTriangle;
         }
@@ -612,6 +645,48 @@ void GlideRenderer::setAlphaFactor(float alphaFactor)
     m_alphaFactor = alphaFactor;
 }
 
+void GlideRenderer::setChromaKeyEnabled(bool enabled)
+{
+    if (enabled != m_chromaKeyEnabled) {
+        flush();
+        m_chromaKeyEnabled = enabled;
+    }
+}
+
+void GlideRenderer::setChromaKey(x86::reg32 rgb)
+{
+    rgb &= 0xffffff;
+    if (rgb != m_chromaKey) {
+        flush();
+        m_chromaKey = rgb;
+    }
+}
+
+void GlideRenderer::setColorOtherTexture(bool texture)
+{
+    if (texture != m_colorOtherTexture) {
+        flush();
+        m_colorOtherTexture = texture;
+    }
+}
+
+void GlideRenderer::setAlphaTestFunction(x86::reg32 function)
+{
+    NFS2_ASSERT(function <= 7);
+    if (function != m_alphaTestFunction) {
+        flush();
+        m_alphaTestFunction = function;
+    }
+}
+
+void GlideRenderer::setAlphaTestReference(x86::reg8 reference)
+{
+    if (reference != m_alphaTestReference) {
+        flush();
+        m_alphaTestReference = reference;
+    }
+}
+
 void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
 {
     NFS2_ASSERT(tmu == 0);
@@ -686,9 +761,9 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
                 textureData[i] = reinterpret_cast<const x86::reg32*>(data)[i];
                 break;
             case TF_RGB_565:
-                textureData[i] = ((pixelData[i] & 0xf800) << 16)
-                               | ((pixelData[i] & 0x07e0) << 13)
-                               | ((pixelData[i] & 0x001f) << 11)
+                textureData[i] = (((pixelData[i] >> 11) * 255 / 31) << 24)
+                               | ((((pixelData[i] >> 5) & 63) * 255 / 63) << 16)
+                               | (((pixelData[i] & 31) * 255 / 31) << 8)
                                | 0xff;
                 break;
             case TF_ARGB_1555:

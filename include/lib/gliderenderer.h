@@ -55,6 +55,11 @@ struct DrawCall
     bool zTest;
     bool zBuffer;
     bool alphaBlend;
+    bool chromaKeyEnabled;
+    bool colorOtherTexture;
+    x86::reg32 chromaKey;
+    x86::reg32 alphaTestFunction;
+    x86::reg8 alphaTestReference;
     std::array<unsigned int, 4> blendFactors;
 };
 
@@ -79,6 +84,11 @@ public:
     void setBlendFactors(const std::array<unsigned int, 4>& factors);
     void setColorFactor(float colorFactor);
     void setAlphaFactor(float alphaFactor);
+    void setChromaKeyEnabled(bool enabled);
+    void setChromaKey(x86::reg32 rgb);
+    void setColorOtherTexture(bool texture);
+    void setAlphaTestFunction(x86::reg32 function);
+    void setAlphaTestReference(x86::reg8 reference);
     void setTextureClamp(x86::reg32 tmu, bool clampS, bool clampT);
     void setTexture(x86::reg32 tmu, x86::reg32 address);
     void setPalette(const x86::reg32* colors);
@@ -111,6 +121,9 @@ private:
     unsigned                m_textureWrap = 3; // S and T default to wrap.
     int                     m_attributes[6];
     int                     m_transform;
+    int                     m_chromaKeyUniform;
+    int                     m_chromaTextureUniform;
+    int                     m_alphaTestUniform;
     //int                     m_textureBind;
     x86::reg32              m_textureOffsetX;
     x86::reg32              m_textureOffsetY;
@@ -121,6 +134,11 @@ private:
     bool                    m_zBuffer;
     bool                    m_zTest;
     bool                    m_alphaBlend;
+    bool                    m_chromaKeyEnabled = false;
+    bool                    m_colorOtherTexture = true;
+    x86::reg32              m_chromaKey = 0; // Canonical 0xRRGGBB.
+    x86::reg32              m_alphaTestFunction = 7; // GR_CMP_ALWAYS.
+    x86::reg8               m_alphaTestReference = 0;
     std::array<unsigned int, 4> m_blendFactors;
     GlideTMU*               m_tmus[2];
 };

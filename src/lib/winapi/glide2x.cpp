@@ -19,6 +19,7 @@ namespace win32 { namespace glide2x
 
 static Renderer* s_renderer;
 static GlideRenderer* s_glideRenderer;
+static x86::reg32 s_colorFormat = 0; // GR_COLORFORMAT_ARGB.
 
 static const x86::reg32 GR_FOG_TABLE_SIZE   = 64;
 static const x86::reg32 MAX_NUM_SST         = 4;
@@ -78,7 +79,7 @@ typedef x86::reg32 GrCmpFnc_t;
 //static const GrCmpFnc_t GR_CMP_LESS     = 0x1;
 //static const GrCmpFnc_t GR_CMP_EQUAL    = 0x2;
 static const GrCmpFnc_t GR_CMP_LEQUAL   = 0x3;
-static const GrCmpFnc_t GR_CMP_GREATER  = 0x4;
+//static const GrCmpFnc_t GR_CMP_GREATER  = 0x4;
 //static const GrCmpFnc_t GR_CMP_NOTEQUAL = 0x5;
 //static const GrCmpFnc_t GR_CMP_GEQUAL   = 0x6;
 static const GrCmpFnc_t GR_CMP_ALWAYS   = 0x7;
@@ -414,7 +415,8 @@ static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
 {
     NFS2_USE(cpu);
     NFS2_USE(refreshRate);
-    NFS2_USE(format);
+    NFS2_ASSERT(format <= 3);
+    s_colorFormat = format;
     NFS2_USE(origin);
     NFS2_USE(nColBuffers);
     NFS2_USE(nAuxBuffers);
@@ -548,16 +550,18 @@ static void grChromakeyValue(WinApplication* app, x86::CPU& cpu, GrColor_t  colo
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(color);
-    //NFS2_ASSERT(false);
+    // Glide packed colors follow the format selected by grSstWinOpen.
+    if (s_colorFormat >= 2) color >>= 8; // RGBA / BGRA -> RGB / BGR.
+    if (s_colorFormat & 1) // ABGR / BGRA -> canonical RGB.
+        color = ((color & 255) << 16) | (color & 0xff00) | ((color >> 16) & 255);
+    s_glideRenderer->setChromaKey(color);
 }
 
 static void grAlphaTestReferenceValue(WinApplication* app, x86::CPU& cpu, GrAlpha_t value)
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(value);
-    //NFS2_ASSERT(false);
+    s_glideRenderer->setAlphaTestReference(value);
 }
 
 static void grTexDownloadTable(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, GrTexTable_t type, void *data)
@@ -632,6 +636,7 @@ static void grColorCombine(WinApplication* app, x86::CPU& cpu,
     {
         s_glideRenderer->setColorFactor(1.f);
     }
+    s_glideRenderer->setColorOtherTexture(other == GR_COMBINE_OTHER_TEXTURE);
     if (other == GR_COMBINE_OTHER_NONE)
     {
         s_glideRenderer->setTexture(0, 0);
@@ -714,15 +719,15 @@ static void grChromakeyMode(WinApplication* app, x86::CPU& cpu, GrChromakeyMode_
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(mode);
-    //NFS2_ASSERT(false);
+    NFS2_ASSERT(mode <= 1);
+    s_glideRenderer->setChromaKeyEnabled(mode != 0);
 }
 
 static void grAlphaTestFunction(WinApplication* app, x86::CPU& cpu, GrCmpFnc_t function)
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_ASSERT(function == GR_CMP_GREATER);
+    s_glideRenderer->setAlphaTestFunction(function);
 }
 
 static void grDepthBufferMode(WinApplication* app, x86::CPU& cpu, GrDepthBufferMode_t mode)
