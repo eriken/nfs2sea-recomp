@@ -48,11 +48,12 @@ def main():
          '--version', args.version, '--build-id', build_id])
     folder = ROOT / 'dist' / ('nfs2sea-launcher-' + args.version + '-macos-arm64')
     run([sys.executable, ROOT / 'tools/audit_release.py', '--directory', folder])
-    archive = folder.parent / (folder.name + '.zip')
-    run(['/usr/bin/ditto', '-c', '-k', '--norsrc', '--keepParent', folder, archive])
-    run([sys.executable, ROOT / 'tools/audit_release.py', '--archive', archive])
-    (ROOT / 'dist/SHA256SUMS').write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name + '\n')
-    print('Release ready:', archive)
+    image = folder.parent / (folder.name + '.dmg')
+    run([sys.executable, ROOT / 'tools/package_dmg.py', '--directory', folder,
+         '--output', image, '--volume-name', 'NFS II SE Launcher ' + args.version])
+    run([sys.executable, ROOT / 'tools/audit_release.py', '--disk-image', image])
+    (ROOT / 'dist/SHA256SUMS').write_text(hashlib.sha256(image.read_bytes()).hexdigest() + '  ' + image.name + '\n')
+    print('Release ready:', image)
 
 if __name__ == '__main__':
     main()

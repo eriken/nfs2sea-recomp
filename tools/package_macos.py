@@ -86,10 +86,11 @@ def package(build, sdl, version, build_id, destination):
     for library in app.rglob('*.dylib'):
         run(['/usr/bin/codesign', '--force', '--sign', '-', library])
     run(['/usr/bin/codesign', '--force', '--sign', '-', app])
-    (folder / 'README.txt').write_text('''NFS II SE Launcher — experimental Apple Silicon release
+    (folder / 'README.txt').write_text('''NFS II SE Launcher — Apple Silicon release
 
 Requires macOS 15 or later and Apple's Command Line Tools.
-Open NFS II SE Launcher.app, choose your Need for Speed II SE ISO or CUE file, and press Launch.
+Drag NFS II SE Launcher.app to Applications, then eject the disk image.
+Open the installed app, choose your Need for Speed II SE ISO or CUE file, and press Launch.
 The first launch builds the private game component locally and may take a few minutes.
 The app offers Apple's build-tool installer if those tools are missing. Homebrew is not needed.
 
@@ -98,7 +99,7 @@ Prepared files and saves remain in ~/Library/Application Support/NFS2SEA.
 Keep your disc image available when choosing a new disc. Later launches reuse the cached installation.
 Only the documented September 1997 SE revision is currently supported.
 
-This experimental release is ad-hoc signed. Developer ID signing and notarization
+This release is ad-hoc signed. Developer ID signing and notarization
 are not configured. Rendering limitations and source notices are documented at
 https://github.com/eriken/nfs2sea-recomp
 ''')

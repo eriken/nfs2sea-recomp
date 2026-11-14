@@ -50,14 +50,36 @@ def audit(folder):
     print('Release audit passed: ARM64 launcher/runtime only; no game inputs or generated game translation.')
 
 
+def audit_disk_image(image):
+    subprocess.run(['/usr/bin/hdiutil', 'verify', str(image)], check=True)
+    with tempfile.TemporaryDirectory() as temp:
+        mount = Path(temp) / 'volume'
+        mount.mkdir()
+        subprocess.run(['/usr/bin/hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen',
+                        '-mountpoint', str(mount), str(image)], check=True)
+        try:
+            applications = mount / 'Applications'
+            if not applications.is_symlink() or applications.readlink() != Path('/Applications'):
+                raise ValueError('Expected an Applications shortcut in the disk image.')
+            for path in mount.rglob('*'):
+                if path.is_symlink() and path != applications:
+                    raise ValueError('Unexpected symbolic link in disk image: ' + str(path.relative_to(mount)))
+            audit(mount)
+        finally:
+            subprocess.run(['/usr/bin/hdiutil', 'detach', str(mount)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--directory', type=Path)
-    group.add_argument('--archive', type=Path)
+    group.add_argument('--archive', type=Path, help='Audit an older ZIP release.')
+    group.add_argument('--disk-image', type=Path)
     args = parser.parse_args()
     if args.directory:
         audit(args.directory.resolve())
+    elif args.disk_image:
+        audit_disk_image(args.disk_image.resolve())
     else:
         with tempfile.TemporaryDirectory() as temp:
             with zipfile.ZipFile(args.archive) as archive:

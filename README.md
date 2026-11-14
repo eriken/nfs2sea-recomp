@@ -15,10 +15,11 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance and source notices.
 ## macOS launcher
 
 Download the Apple Silicon launcher from [Releases](https://github.com/eriken/nfs2sea-recomp/releases).
-Open the app, choose your ISO or CUE file in the dialog, then press **Launch**. First launch
+Open the DMG and drag **NFS II SE Launcher.app** to **Applications**, then eject the disk image.
+Open the installed app, choose your ISO or CUE file in the dialog, then press **Launch**. First launch
 prepares and compiles your private game component; later launches reuse it.
 Requires macOS 15 or later and Apple's Command Line Tools. The app offers the
-Apple installer if needed; Homebrew is not required. This experimental release
+Apple installer if needed; Homebrew is not required. The launcher
 is ad-hoc signed and is not notarized.
 
 For CUE/BIN dumps, select the `.cue` file and keep the referenced BIN files beside
@@ -152,9 +153,10 @@ executable segments. CI repeats this check. No game files are used by public CI.
 ## Release builds
 
 GitHub Actions checks source boundaries and builds the ARM64 launcher on macOS 15.
-Tags matching `v*` publish an experimental prerelease with a ZIP and SHA-256 checksum.
+Tags matching `v*` publish a regular GitHub release with a compressed DMG and SHA-256 checksum.
 No game files or generated game translation enter CI. Both the package directory
-and final ZIP are audited before upload.
+and the contents of the final DMG are audited before upload. The DMG includes an
+Applications shortcut for installing the launcher.
 
 To reproduce locally, install CMake and the Python requirements, then run:
 

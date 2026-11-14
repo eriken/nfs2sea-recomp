@@ -42,7 +42,7 @@ jobs:
         with:
           name: macos-arm64-launcher
           path: |
-            dist/*.zip
+            dist/*.dmg
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -58,11 +58,11 @@ jobs:
         with:
           name: macos-arm64-launcher
           path: release-assets
-      - name: Publish experimental release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
-          gh release create "$GITHUB_REF_NAME" release-assets/*.zip release-assets/SHA256SUMS \
-            --verify-tag --prerelease --title "NFS II SE Launcher $GITHUB_REF_NAME — macOS ARM64" \
+          gh release create "$GITHUB_REF_NAME" release-assets/*.dmg release-assets/SHA256SUMS \
+            --verify-tag --latest --title "NFS II SE Launcher $GITHUB_REF_NAME — macOS ARM64" \
             --notes-file release-notes.md
