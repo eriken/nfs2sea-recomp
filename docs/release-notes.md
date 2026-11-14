@@ -1,3 +1,9 @@
+## Changes in 0.3.13
+
+- Prevent a crash when pressing Tab during a race, including the starting countdown.
+- Safely ignore the original screenshot shortcut while screenshot capture remains unsupported.
+- Add a regression check for the Windows directory lookup used by the screenshot handler.
+
 ## Changes in 0.3.12
 
 - Prevent a single left-stick movement from also generating an arrow key while the main menu polls the controller, which could skip a car or location.

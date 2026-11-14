@@ -67,7 +67,9 @@ or the keyboard.
 
 Tested on an Apple M3 Pro: intro/menu, race loading and play, pause/resume, and
 Quit to System. This is an experimental port. Intro/menu transition pacing needs
-refinement; the inherited backend does not implement every Glide effect. Fog
+refinement. Tab is the original screenshot key; screenshot capture is unsupported
+and the key is ignored safely.
+The inherited backend does not implement every Glide effect. Fog
 utilities are present, but fog is not yet applied to rendered pixels. All tracks,
 long sessions, controllers, multiplayer, and other macOS versions are unverified.
 Floating point uses double precision rather than exact x87 80-bit arithmetic.

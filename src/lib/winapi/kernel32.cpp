@@ -790,9 +790,11 @@ UINT GetWindowsDirectoryA(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(lpBuffer);
-    NFS2_USE(uSize);
-    NFS2_ASSERT(false);
+    // There is no Windows directory in this runtime. The game's Tab screenshot
+    // handler checks for failure here and returns to the race. Do not supply a
+    // fake directory: that would enter the unsupported Glide readback path.
+    if (lpBuffer && uSize)
+        lpBuffer[0] = '\0';
     return 0;
 }
 
