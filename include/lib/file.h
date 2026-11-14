@@ -78,6 +78,7 @@ public:
 
     static const std::string& getCurrentDirectory();
     static void setCurrentDirectory(const char* path);
+    static const std::string& getDataDirectory();
     static void setDataDirectory(const char* path);
     static void setCdDirectory(const char* path);
     static x86::reg32 remove(const char* filename);

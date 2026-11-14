@@ -1,3 +1,11 @@
+## Changes in 0.3.14
+
+- Remember the last offline race mode, track, car, and opponent setup on the main menu.
+- Preserve tournament standings and knockout progress between game sessions; interrupted races restart from the beginning.
+- Keep Tournament, Knockout, and Single Race sessions separately so changing modes preserves suspended events.
+- Keep the current car and location when entering a mode with no saved session, rather than applying mode defaults.
+- Store session progress atomically alongside the existing private game data and ignore damaged saves.
+
 ## Changes in 0.3.13
 
 - Prevent a crash when pressing Tab during a race, including the starting countdown.

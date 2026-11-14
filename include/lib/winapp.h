@@ -1,6 +1,7 @@
 #ifndef LIB_WINAPP_H_
 #define LIB_WINAPP_H_
 
+#include    <lib/gamesession.h>
 #include    <x86.h>
 #include    <cpu.h>
 #include    <fpu.h>
@@ -163,6 +164,8 @@ public:
 
     void terminate();
 
+    GameSession& gameSession() { return m_gameSession; }
+
 public:
     inline void dynamic_call(uint32_t address, x86::CPU& cpu)
     {
@@ -183,6 +186,7 @@ protected:
     x86::reg32 allocateResourceFixed(GenericResource *resource, x86::reg32 fixedHandle);
 
 private:
+    GameSession                             m_gameSession;
     x86::reg8*                              m_memory;
     MemMap*                                 m_appName;
     MemMap*                                 m_appNameW;

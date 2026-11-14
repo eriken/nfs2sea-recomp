@@ -103,6 +103,43 @@ def install_gamepad_hooks(generated):
         path.write_text('#include <lib/gamepad.h>\n' + sources[path])
 
 
+def install_session_hooks(generated):
+    hooks = {
+        # Suspend a local mode instead of asking to destroy its tournament.
+        'void Application::sub_410e20(WinApplication* app, x86::CPU& cpu)\n{':
+            '{}\n    if (app->gameSession().preserveModeChange(app, cpu.eax)) {\n'
+            '        cpu.eax = 1; cpu.esp += 4; return;\n    }',
+        # Run after the dispatcher rolls back Cancel, before its next backup.
+        '    // 0040f6d1  803d9c0c510000         +cmp byte ptr [0x510c9c], 0':
+            '    app->gameSession().afterMenu(app);\n{}',
+        # Restore before the frontend takes its Cancel/Back configuration copies.
+        'void Application::sub_40f5a0(WinApplication* app, x86::CPU& cpu)\n{':
+            '{}\n    win32::GameSessionMenu sessionMenu(app, cpu.eax);',
+        # Results/quit processing updates standings after its menu dispatcher exits.
+        '    // 00407fee  e81def0100             -call 0x426f10':
+            '    app->gameSession().save(app, true);\n{}',
+        # Includes the native between-round knockout advance and newly created
+        # tournament state, which happen after leaving the main menu dispatcher.
+        '    // 00408189  8b1d28024d00           -mov ebx, dword ptr [0x4d0228]':
+            '    app->gameSession().save(app);\n{}',
+        # Starting from a restored tournament must retain its round and scores.
+        # Changing mode or starting a new event clears this pointer natively.
+        '    // 0040817f  e8fc210100             -call 0x41a380':
+            '    if (app->getMemory<x86::reg32>(0x4d54d4) == 0x5108a8) goto L_0x00408189;\n{}',
+    }
+    sources = {path: path.read_text() for path in generated.glob('*.cpp')}
+    targets = []
+    for target, replacement in hooks.items():
+        matches = [path for path, source in sources.items() if target in source]
+        if len(matches) != 1 or sources[matches[0]].count(target) != 1:
+            raise RuntimeError('Expected exactly one supported race session hook target: ' + target)
+        targets.append((matches[0], target, replacement))
+    for path, target, replacement in targets:
+        sources[path] = sources[path].replace(target, replacement.replace('{}', target), 1)
+    for path in {item[0] for item in targets}:
+        path.write_text('#include <lib/gamesession.h>\n' + sources[path])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', required=True, type=Path, help='Original NFS2SEA.EXE (3dfx version)')
@@ -150,6 +187,7 @@ def main():
     generated = output / 'src/nfs2sea/disassembly'
     install_widescreen_hook(generated)
     install_gamepad_hooks(generated)
+    install_session_hooks(generated)
     # Follow the original menu path taken before the idle timeout.
     install_playback_skip(generated, '    // 0040d731  e86a7fffff             -call 0x4056a0',
                           'L_0x0040dac8', 'NFS2SEA_DISABLE_IDLE_DEMO')

@@ -44,6 +44,10 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(game_session_test tests/game_session.cpp)
+    target_link_libraries(game_session_test PRIVATE nfs_core)
+    add_test(NAME game_session COMMAND game_session_test)
+
     add_executable(screenshot_directory_test tests/screenshot_directory.cpp)
     target_link_libraries(screenshot_directory_test PRIVATE nfs_core)
     add_test(NAME screenshot_directory COMMAND screenshot_directory_test)

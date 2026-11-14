@@ -59,6 +59,15 @@ Game files and saves stay in `~/Library/Application Support/NFS2SEA`.
 The release contains only the launcher, translator, runtime and supporting libraries.
 The privately compiled game is placed in a local macOS app bundle for Dock and
 app-switching integration; it is not included in the download.
+
+Offline race setup is remembered between sessions: race mode, track, car, and
+opponents return on the main menu. Tournament standings and knockout progress
+are saved when leaving the race/results menus. An interrupted race starts again
+from the beginning. Each mode keeps its own setup and event progress: switching
+to Single Race suspends a Tournament or Knockout, and switching back resumes it,
+even after restarting the game. A mode with no saved session keeps your current
+car and location; a saved session restores its selections.
+
 The launcher hides while the game runs and returns when it closes. Exit to System
 uses the original in-game Yes/No confirmation, controlled with the stick and A
 or the keyboard.
