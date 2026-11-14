@@ -2,6 +2,27 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+enum LauncherVideoMode: Int {
+    case original = 1, enhance, enhance2x, native
+
+    var backendValue: String {
+        switch self {
+        case .original: return "original"
+        case .enhance: return "enhance"
+        case .enhance2x: return "enhance-2x"
+        case .native: return "native"
+        }
+    }
+
+    static var initialSelection: Int {
+        let defaults = UserDefaults.standard
+        if let saved = defaults.object(forKey: "videoMode") as? Int,
+           let mode = Self(rawValue: saved) { return mode.rawValue }
+        if defaults.bool(forKey: "fullscreen") { return Self.native.rawValue }
+        return Self(rawValue: defaults.integer(forKey: "renderScale"))?.rawValue ?? Self.original.rawValue
+    }
+}
+
 @MainActor
 final class LauncherModel: ObservableObject {
     @Published var iso: URL?
@@ -51,8 +72,8 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool, disableIdleDemo: Bool, skipIntro: Bool) {
-        runBackend(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen,
+    func launch(videoMode: Int, widescreen: Bool, disableIdleDemo: Bool, skipIntro: Bool) {
+        runBackend(videoMode: videoMode, widescreen: widescreen,
                    disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
     }
 
@@ -60,7 +81,7 @@ final class LauncherModel: ObservableObject {
         runBackend(resetTournament: true)
     }
 
-    private func runBackend(renderScale: Int = 1, fullscreen: Bool = false, widescreen: Bool = false,
+    private func runBackend(videoMode: Int = 1, widescreen: Bool = false,
                             disableIdleDemo: Bool = false, skipIntro: Bool = false, resetTournament: Bool = false) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
@@ -93,9 +114,9 @@ final class LauncherModel: ObservableObject {
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                 task.arguments = [resources.appendingPathComponent("backend.py").path,
                                   "--image", iso.path, "--resources", resources.path,
-                                  "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
+                                  "--cache-root", library.path, "--video-mode",
+                                  (LauncherVideoMode(rawValue: videoMode) ?? .original).backendValue]
                 if resetTournament { task.arguments?.append("--reset-tournament") }
-                if fullscreen { task.arguments?.append("--fullscreen") }
                 if widescreen { task.arguments?.append("--widescreen") }
                 if disableIdleDemo { task.arguments?.append("--disable-idle-demo") }
                 if skipIntro { task.arguments?.append("--skip-intro") }
@@ -156,8 +177,7 @@ final class LauncherModel: ObservableObject {
 
 struct LauncherView: View {
     @AppStorage("widescreen") private var widescreen = false
-    @AppStorage("fullscreen") private var fullscreen = false
-    @AppStorage("renderScale") private var renderScale = 1
+    @AppStorage("videoMode") private var videoMode = LauncherVideoMode.initialSelection
     @AppStorage("disableIdleDemo") private var disableIdleDemo = false
     @AppStorage("skipIntro") private var skipIntro = false
     @StateObject private var model = LauncherModel()
@@ -185,16 +205,16 @@ struct LauncherView: View {
                 Text("The first launch prepares a private copy of your game. Later launches use that copy.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Picker("Graphics", selection: $renderScale) {
+            Picker("Video modes", selection: $videoMode) {
                 Text("Original").tag(1)
-                Text("Enhanced 2×").tag(2)
-                Text("Enhanced 3×").tag(3)
+                Text("Enhance").tag(2)
+                Text("Enhance 2x").tag(3)
+                Text("Native").tag(4)
             }.disabled(model.busy)
-            Toggle("Fullscreen", isOn: $fullscreen).disabled(model.busy)
             Toggle("Widescreen races", isOn: $widescreen).disabled(model.busy)
             Text("Menus keep their original 4:3 layout.").font(.caption).foregroundStyle(.secondary)
             Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
-            Text("All graphics settings include 4× anti-aliasing. Higher settings increase 3D resolution and use a larger window when fullscreen is off. Original textures and menu artwork retain their original detail.")
+            Text("Original, Enhance and Enhance 2x open in progressively larger windows. Native opens fullscreen at your display’s pixel resolution. All modes include 4× anti-aliasing; original artwork retains its original detail.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Skip intro on launch", isOn: $skipIntro).disabled(model.busy)
             Toggle("Disable idle demo", isOn: $disableIdleDemo).disabled(model.busy)
@@ -216,7 +236,7 @@ struct LauncherView: View {
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
                 Button("Launch") {
-                    model.launch(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
+                    model.launch(videoMode: videoMode, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
                 }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(model.iso == nil || model.busy)

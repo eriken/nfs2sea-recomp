@@ -1,3 +1,12 @@
+## Changes in 0.3.19
+
+- Replace Graphics and the separate Fullscreen toggle with Video modes: Original, Enhance, Enhance 2x and Native.
+- Keep the existing rendering levels and window sizes for the first three modes.
+- Render Native fullscreen at the display drawable's pixel resolution, including Retina pixels, with 4× MSAA.
+- Preserve 4:3 presentation and support full-width widescreen races, software backgrounds, transparency and clipping at non-integer render scales.
+- Migrate existing fullscreen preferences to Native and retain existing windowed rendering levels.
+- Add Native-resolution GPU checks and video-mode mapping regressions.
+
 ## Changes in 0.3.18
 
 - Hide Location in single-player and multiplayer Tournament modes and automatically select the next unfinished track in the existing order.

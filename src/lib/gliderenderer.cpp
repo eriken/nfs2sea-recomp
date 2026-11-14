@@ -272,7 +272,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     m_frontTexture = m_renderer->m_texture;
     glGenTextures(1, &m_backTexture);
     glBindTexture(GL_TEXTURE_2D, m_backTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderer->m_renderWidth, m_renderer->m_renderHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_BLEND);
@@ -281,8 +281,8 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     glGenBuffers(1, &m_vertexBuffer);
     glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
 
-    const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
-    const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
+    const unsigned width = m_renderer->m_renderWidth;
+    const unsigned height = m_renderer->m_renderHeight;
     glGenRenderbuffers(1, &m_depthBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
     glGenFramebuffers(1, &m_framebuffer);
@@ -447,7 +447,7 @@ void GlideRenderer::clear(x86::reg32 color)
     // stale near depth in the side areas will hide world geometry there.
     const int clipX=primary ? 0 : m_clipRectangle[0]+int(wide && !primary ? margin*2 : margin);
     const int clipWidth=primary ? int(m_renderer->m_canvasWidth) : m_clipRectangle[2];
-    glScissor(clipX*m_renderer->m_renderScale,m_clipRectangle[1]*m_renderer->m_renderScale,clipWidth*m_renderer->m_renderScale,m_clipRectangle[3]*m_renderer->m_renderScale);
+    setScissor(clipX, m_clipRectangle[1], clipWidth, m_clipRectangle[3]);
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -494,6 +494,13 @@ void GlideRenderer::flush()
     m_drawCalls.push_back(dcall);
 }
 
+void GlideRenderer::setScissor(int x, int y, int width, int height)
+{
+    const auto pixelX = [&](int value) { return int(int64_t(value)*m_renderer->m_renderWidth/m_renderer->m_canvasWidth); };
+    const auto pixelY = [&](int value) { return int(int64_t(value)*m_renderer->m_renderHeight/m_renderer->m_height); };
+    glScissor(pixelX(x), pixelY(y), pixelX(x+width)-pixelX(x), pixelY(y+height)-pixelY(y));
+}
+
 // Buffer 0 is the displayed/front surface; buffer 1 is the back surface.
 // Keep separate multisample colour surfaces so rendering/clearing either one
 // cannot overwrite the other, including across repeated swaps without a clear.
@@ -516,8 +523,8 @@ void GlideRenderer::resolveTarget(unsigned buffer)
     // Resolve the whole surface at identical dimensions, without resampling.
     glPushAttrib(GL_SCISSOR_BIT);
     glDisable(GL_SCISSOR_TEST);
-    const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
-    const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
+    const unsigned width = m_renderer->m_renderWidth;
+    const unsigned height = m_renderer->m_renderHeight;
     glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glPopAttrib();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -547,8 +554,8 @@ void GlideRenderer::submitPending()
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_backTexture, 0);
             glPushAttrib(GL_SCISSOR_BIT);
             glDisable(GL_SCISSOR_TEST);
-            const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
-            const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
+            const unsigned width = m_renderer->m_renderWidth;
+            const unsigned height = m_renderer->m_renderHeight;
             glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
             glPopAttrib();
             m_colorDirty[1] = true;
@@ -564,9 +571,9 @@ void GlideRenderer::submitPending()
     const bool primary=m_clipRectangle[0]==0 && m_clipRectangle[2]==int(m_renderer->m_width);
     const int clipX=primary && wide ? 0 : m_clipRectangle[0]+int(wide && !primary ? margin*2 : margin);
     const int clipWidth=primary && wide ? int(m_renderer->m_canvasWidth) : m_clipRectangle[2];
-    glScissor(clipX*m_renderer->m_renderScale,m_clipRectangle[1]*m_renderer->m_renderScale,clipWidth*m_renderer->m_renderScale,m_clipRectangle[3]*m_renderer->m_renderScale);
+    setScissor(clipX, m_clipRectangle[1], clipWidth, m_clipRectangle[3]);
         flush();
-        glViewport(0, 0, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
+        glViewport(0, 0, m_renderer->m_renderWidth, m_renderer->m_renderHeight);
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glOrtho(0, m_renderer->m_canvasWidth, 0, m_renderer->m_height, 0, -65536.0f);

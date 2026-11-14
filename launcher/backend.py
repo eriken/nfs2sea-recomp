@@ -260,11 +260,27 @@ def reset_selected_tournament(image, cache_root):
         return reset_tournament_progress(data)
 
 
+def video_environment(video_mode=None, render_scale=1, fullscreen=False):
+    """Translate launcher modes, retaining the existing CLI scaling flags."""
+    native = video_mode == 'native'
+    if video_mode is not None:
+        render_scale = {'original': 1, 'enhance': 2, 'enhance-2x': 3, 'native': 3}[video_mode]
+        fullscreen = native
+    env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(render_scale),
+               NFS2SEA_FULLSCREEN='1' if fullscreen else '0',
+               NFS2SEA_NATIVE_RESOLUTION='1' if native else '0')
+    env.pop('NFS2SEA_WINDOW_HEIGHT_PERCENT', None)
+    if not fullscreen:
+        env['NFS2SEA_WINDOW_HEIGHT_PERCENT'] = ('55', '70', '85')[render_scale-1]
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', '--iso', dest='image', required=True, type=Path)
     parser.add_argument('--resources', required=True, type=Path)
     parser.add_argument('--cache-root', required=True, type=Path)
+    parser.add_argument('--video-mode', choices=('original', 'enhance', 'enhance-2x', 'native'))
     parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
     parser.add_argument('--fullscreen', action='store_true')
     parser.add_argument('--widescreen', action='store_true')
@@ -296,12 +312,9 @@ def main():
             if icon.is_file():
                 print('ICON: ' + str(icon), flush=True)
             status('Running Need for Speed II SE…')
-            game_env = dict(os.environ, NFS2SEA_RENDER_SCALE=str(args.render_scale), NFS2SEA_FULLSCREEN="1" if args.fullscreen else "0")
+            game_env = video_environment(args.video_mode, args.render_scale, args.fullscreen)
             release = json.loads((args.resources / 'release.json').read_text())
             game_env['NFS2SEA_VERSION'] = release['version']
-            game_env.pop('NFS2SEA_WINDOW_HEIGHT_PERCENT', None)
-            if not args.fullscreen:
-                game_env['NFS2SEA_WINDOW_HEIGHT_PERCENT'] = ('55', '70', '85')[args.render_scale - 1]
             game_env['NFS2SEA_WIDESCREEN'] = '1' if args.widescreen else '0'
             game_env['NFS2SEA_DISABLE_IDLE_DEMO'] = '1' if args.disable_idle_demo else '0'
             game_env['NFS2SEA_SKIP_INTRO'] = '1' if args.skip_intro else '0'

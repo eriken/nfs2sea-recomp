@@ -1,5 +1,6 @@
 #include <lib/renderer.h>
 #include <lib/widescreen.h>
+#include <lib/videomode.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -85,19 +86,31 @@ void Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
     m_width = w;
     m_height = h;
     m_depth = bpp;
+    const char* native = SDL_getenv("NFS2SEA_NATIVE_RESOLUTION");
+    m_nativeResolution = native && std::strcmp(native, "1") == 0;
+    int pixelWidth=0, pixelHeight=0;
+    SDL_GetWindowSizeInPixels(m_window->m_window, &pixelWidth, &pixelHeight);
     unsigned margin=0;
     const char* wide=SDL_getenv("NFS2SEA_WIDESCREEN");
     if (w==640 && h==480 && wide && std::strcmp(wide,"1")==0) {
-        int pixelWidth=0,pixelHeight=0;
-        SDL_GetWindowSizeInPixels(m_window->m_window,&pixelWidth,&pixelHeight);
         if (pixelHeight>0) margin=unsigned(std::max(0, int(std::lround(h*double(pixelWidth)/pixelHeight))-int(w)))/2;
     }
     configureRaceWidescreen(margin);
     m_canvasWidth=w+margin*2;
+    m_renderWidth = m_canvasWidth*m_renderScale;
+    m_renderHeight = m_height*m_renderScale;
+    if (m_nativeResolution && pixelWidth > 0 && pixelHeight > 0) {
+        // Widescreen races fill the drawable. The original 4:3 view fits inside
+        // it at native pixel density, retaining letterboxing where needed.
+        const auto viewport = fitVideoViewport(pixelWidth, pixelHeight, w, h);
+        m_renderWidth = margin ? unsigned(pixelWidth) : unsigned(viewport.width);
+        m_renderHeight = margin ? unsigned(pixelHeight) : unsigned(viewport.height);
+    }
+    SDL_Log("Render target: %ux%u%s", m_renderWidth, m_renderHeight, m_nativeResolution ? " (native pixels)" : "");
     SDL_Log("Race canvas: %ux%u; horizontal margin=%u",m_canvasWidth,h,margin);
     setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_canvasWidth*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderWidth, m_renderHeight, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
     clearCurrent();
     //glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, nullptr);
 }
@@ -140,32 +153,18 @@ void Renderer::present()
     onMainThread([&] { SDL_GetWindowSizeInPixels(m_window->m_window, &w, &h); });
 
     const bool wideFrame=isWidescreenRaceFrame();
-    float gameAspect = float(wideFrame ? m_canvasWidth : m_width) / float(m_height);
     const float texLeft=wideFrame ? 0.f : float((m_canvasWidth-m_width)/2)/m_canvasWidth;
     const float texRight=wideFrame ? 1.f : float((m_canvasWidth+m_width)/2)/m_canvasWidth;
-    float windowAspect = float(w) / float(h);
-    int vpX, vpY, vpW, vpH;
-    if (windowAspect > gameAspect)
-    {
-        vpH = h;
-        vpW = int(h * gameAspect + 0.5f);
-        vpX = (w - vpW) / 2;
-        vpY = 0;
-    }
-    else
-    {
-        vpW = w;
-        vpH = int(w / gameAspect + 0.5f);
-        vpX = 0;
-        vpY = (h - vpH) / 2;
-    }
+    const auto viewport = m_nativeResolution && wideFrame
+        ? fitVideoViewport(w, h, m_renderWidth, m_renderHeight)
+        : fitVideoViewport(w, h, wideFrame ? m_canvasWidth : m_width, m_height);
 
     glViewport(0, 0, w, h);
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
 
     // Render the game texture into the aspect-ratio-correct viewport
-    glViewport(vpX, vpY, vpW, vpH);
+    glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glOrtho(0, m_width, m_height, 0, -1.0f, 1.0f);
@@ -215,6 +214,37 @@ void Renderer::uploadBuffer(x86::reg32 address)
     glBindTexture(GL_TEXTURE_2D, m_texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (m_nativeResolution) {
+        const auto* bytes = &m_application->getMemory<x86::reg8>(address);
+        const auto* words = reinterpret_cast<const x86::reg16*>(bytes);
+        m_scaledPixels.assign(size_t(m_renderWidth)*m_renderHeight, 0x000000ff);
+        const unsigned margin = (m_canvasWidth-m_width)/2;
+        std::vector<int> columns(m_renderWidth, -1);
+        for (unsigned x=0; x<m_renderWidth; ++x) {
+            const unsigned canvasX = unsigned((uint64_t(x)*2+1)*m_canvasWidth/(uint64_t(m_renderWidth)*2));
+            if (canvasX >= margin && canvasX < margin+m_width) columns[x] = int(canvasX-margin);
+        }
+        unsigned previousY = unsigned(-1);
+        for (unsigned y=0; y<m_renderHeight; ++y) {
+            auto* row = m_scaledPixels.data()+size_t(y)*m_renderWidth;
+            const unsigned sourceY = unsigned((uint64_t(y)*2+1)*m_height/(uint64_t(m_renderHeight)*2));
+            if (sourceY == previousY) {
+                std::memcpy(row, row-m_renderWidth, size_t(m_renderWidth)*sizeof(*row));
+                continue;
+            }
+            previousY = sourceY;
+            for (unsigned x=0; x<m_renderWidth; ++x) {
+                if (columns[x] < 0) continue;
+                const unsigned i = sourceY*m_width+unsigned(columns[x]);
+                if (m_depth == 16) {
+                    const unsigned pixel = words[i];
+                    row[x] = ((((pixel>>11)&31)*255/31)<<24) | ((((pixel>>5)&63)*255/63)<<16) | (((pixel&31)*255/31)<<8) | 255;
+                } else row[x] = m_colorPalette[bytes[i]];
+            }
+        }
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,m_renderWidth,m_renderHeight,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8,m_scaledPixels.data());
+        return;
+    }
     if (m_renderScale > 1 || m_canvasWidth != m_width) {
         const auto* bytes = &m_application->getMemory<x86::reg8>(address);
         const auto* words = reinterpret_cast<const x86::reg16*>(bytes);

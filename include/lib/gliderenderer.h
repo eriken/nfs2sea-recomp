@@ -97,6 +97,7 @@ public:
     void drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c);
 
 private:
+    void setScissor(int x, int y, int width, int height);
     void bindRenderTarget(unsigned buffer);
     void resolveTarget(unsigned buffer);
     void submitPending();

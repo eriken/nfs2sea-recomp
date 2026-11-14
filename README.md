@@ -31,17 +31,19 @@ BIN or separate track files. Multiple data tracks and MODE2 Form 2 are rejected.
 Audio tracks are not imported; the port uses the game's audio files on the data
 track. The supported game revision is unchanged.
 
-Choose **Original**, **Enhanced 2×**, or **Enhanced 3×** in the launcher.
-All three modes include 4× MSAA to smooth polygon edges, with an automatic
-single-sample fallback if the graphics driver cannot provide it.
-Enhanced modes render 3D geometry at twice or three times the original width and
-height. They retain the original artwork and 4:3 proportions; 2× is a useful
-starting point. Settings apply on the next launch without rebuilding the game.
-Enable **Fullscreen**, or press **Option–Return** during play to switch between
-fullscreen and windowed mode. Windows support Retina pixel density.
-With Fullscreen unchecked, Original, Enhanced 2×, and Enhanced 3× use 55%,
-70%, and 85% of the display’s usable height respectively, capped to fit the
-screen while preserving proportions.
+Choose **Original**, **Enhance**, **Enhance 2x**, or **Native** under
+**Video modes** in the launcher. Original uses the original rendering resolution;
+Enhance and Enhance 2x retain the previous 2× and 3× rendering levels and open in
+progressively larger windows (55%, 70%, and 85% of the usable display height).
+Native opens fullscreen and renders at the display drawable's pixel resolution,
+including Retina pixels, rather than a fixed multiple of 640×480. The standard
+4:3 view fits inside the display; widescreen races use the full drawable.
+All four modes include 4× MSAA, with a single-sample fallback if unavailable.
+Original textures and menu artwork retain their original detail. Settings apply
+on the next launch without rebuilding the game. Existing fullscreen preferences
+migrate to Native; existing windowed settings retain their rendering level.
+Press **Option–Return** during play to switch between fullscreen and windowed
+presentation. Render resolution and race aspect ratio are chosen at launch.
 Enable **Widescreen races** for a wider horizontal race view with the original
 camera scale and proportions. The HUD, mirror, and map adapt to the wider view;
 menus and loading artwork retain their original 4:3 layout. The race aspect

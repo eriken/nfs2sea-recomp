@@ -141,7 +141,13 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
                 }
             }
             const char* fullscreen = SDL_getenv("NFS2SEA_FULLSCREEN");
-            if (fullscreen && std::strcmp(fullscreen, "1") == 0) SDL_SetWindowFullscreen(created, true);
+            if (fullscreen && std::strcmp(fullscreen, "1") == 0) {
+                SDL_SetWindowFullscreen(created, true);
+                // Native render targets must use the final fullscreen drawable,
+                // including Retina pixels, rather than the initial window size.
+                if (const char* native = SDL_getenv("NFS2SEA_NATIVE_RESOLUTION"))
+                    if (std::strcmp(native, "1") == 0) SDL_SyncWindow(created);
+            }
             SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, "1");
             SDL_RaiseWindow(created);
             updateFullscreenPresentation(created);

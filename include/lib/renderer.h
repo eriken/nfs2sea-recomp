@@ -31,6 +31,8 @@ public:
     x86::reg32 getVideoMemorySize() const { return m_videoMemory->getBlockSize(); }
 
     unsigned getRenderScale() const { return m_renderScale; }
+    unsigned getRenderWidth() const { return m_renderWidth; }
+    unsigned getRenderHeight() const { return m_renderHeight; }
     x86::reg32 getWidth() const     { return m_width; }
     x86::reg32 getHeight() const    { return m_height; }
 
@@ -59,6 +61,9 @@ private:
     x86::reg32      m_colorPalette[256];
     unsigned       m_renderScale = 1;
     unsigned       m_canvasWidth = 0;
+    unsigned       m_renderWidth = 0;
+    unsigned       m_renderHeight = 0;
+    bool           m_nativeResolution = false;
     std::vector<x86::reg32> m_scaledPixels;
 };
 

@@ -145,3 +145,28 @@ class GameBundleTests(unittest.TestCase):
                 backend.game_bundle(directory,resources,io.StringIO())
                 self.assertEqual(sign.call_count,2)
                 self.assertEqual(executable.read_bytes(),b'unsigned fixture signed')
+
+
+class VideoModeTests(unittest.TestCase):
+    def test_named_window_modes_preserve_existing_sizes(self):
+        for mode, scale, percent in [('original', '1', '55'), ('enhance', '2', '70'), ('enhance-2x', '3', '85')]:
+            with self.subTest(mode=mode), mock.patch.dict(os.environ, {'NFS2SEA_NATIVE_RESOLUTION': '1', 'NFS2SEA_WINDOW_HEIGHT_PERCENT': '99'}):
+                env = backend.video_environment(mode, 3, True)
+                self.assertEqual(env['NFS2SEA_RENDER_SCALE'], scale)
+                self.assertEqual(env['NFS2SEA_FULLSCREEN'], '0')
+                self.assertEqual(env['NFS2SEA_NATIVE_RESOLUTION'], '0')
+                self.assertEqual(env['NFS2SEA_WINDOW_HEIGHT_PERCENT'], percent)
+
+    def test_native_uses_fullscreen_drawable_and_clears_window_preset(self):
+        with mock.patch.dict(os.environ, {'NFS2SEA_WINDOW_HEIGHT_PERCENT': '55'}):
+            env = backend.video_environment('native')
+        self.assertEqual(env['NFS2SEA_FULLSCREEN'], '1')
+        self.assertEqual(env['NFS2SEA_NATIVE_RESOLUTION'], '1')
+        self.assertNotIn('NFS2SEA_WINDOW_HEIGHT_PERCENT', env)
+
+    def test_legacy_cli_options_keep_their_existing_rendering(self):
+        env = backend.video_environment(None, 2, True)
+        self.assertEqual(env['NFS2SEA_RENDER_SCALE'], '2')
+        self.assertEqual(env['NFS2SEA_FULLSCREEN'], '1')
+        self.assertEqual(env['NFS2SEA_NATIVE_RESOLUTION'], '0')
+        self.assertNotIn('NFS2SEA_WINDOW_HEIGHT_PERCENT', env)
