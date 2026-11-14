@@ -25,6 +25,62 @@ void GLAPIENTRY errorCallback(GLenum /*source*/, GLenum type, GLuint /*id*/, GLe
 }
 PFNGLDEBUGMESSAGECALLBACKPROC glDebugMessageCallback;
 
+// These entry points also work with the compatibility context used by Glide.
+static PFNGLUSEPROGRAMPROC presentationUseProgram;
+static PFNGLUNIFORM1FPROC presentationUniform1f;
+static PFNGLACTIVETEXTUREPROC presentationActiveTexture;
+
+static GLuint createPresentationProgram()
+{
+    auto createShader = reinterpret_cast<PFNGLCREATESHADERPROC>(SDL_GL_GetProcAddress("glCreateShader"));
+    auto shaderSource = reinterpret_cast<PFNGLSHADERSOURCEPROC>(SDL_GL_GetProcAddress("glShaderSource"));
+    auto compileShader = reinterpret_cast<PFNGLCOMPILESHADERPROC>(SDL_GL_GetProcAddress("glCompileShader"));
+    auto getShaderiv = reinterpret_cast<PFNGLGETSHADERIVPROC>(SDL_GL_GetProcAddress("glGetShaderiv"));
+    auto getShaderInfoLog = reinterpret_cast<PFNGLGETSHADERINFOLOGPROC>(SDL_GL_GetProcAddress("glGetShaderInfoLog"));
+    auto createProgram = reinterpret_cast<PFNGLCREATEPROGRAMPROC>(SDL_GL_GetProcAddress("glCreateProgram"));
+    auto attachShader = reinterpret_cast<PFNGLATTACHSHADERPROC>(SDL_GL_GetProcAddress("glAttachShader"));
+    auto linkProgram = reinterpret_cast<PFNGLLINKPROGRAMPROC>(SDL_GL_GetProcAddress("glLinkProgram"));
+    auto getProgramiv = reinterpret_cast<PFNGLGETPROGRAMIVPROC>(SDL_GL_GetProcAddress("glGetProgramiv"));
+    auto getProgramInfoLog = reinterpret_cast<PFNGLGETPROGRAMINFOLOGPROC>(SDL_GL_GetProcAddress("glGetProgramInfoLog"));
+    auto deleteShader = reinterpret_cast<PFNGLDELETESHADERPROC>(SDL_GL_GetProcAddress("glDeleteShader"));
+    presentationUseProgram = reinterpret_cast<PFNGLUSEPROGRAMPROC>(SDL_GL_GetProcAddress("glUseProgram"));
+    presentationUniform1f = reinterpret_cast<PFNGLUNIFORM1FPROC>(SDL_GL_GetProcAddress("glUniform1f"));
+    presentationActiveTexture = reinterpret_cast<PFNGLACTIVETEXTUREPROC>(SDL_GL_GetProcAddress("glActiveTexture"));
+    const char* sources[] = {
+        "#version 120\nvoid main() { gl_Position = ftransform(); gl_TexCoord[0] = gl_MultiTexCoord0; }",
+        "#version 120\nuniform sampler2D u_scene; uniform float u_inverseGamma; "
+        "void main() { vec4 c = texture2D(u_scene, gl_TexCoord[0].xy); "
+        "gl_FragColor = vec4(pow(clamp(c.rgb, 0.0, 1.0), vec3(u_inverseGamma)), c.a); }"
+    };
+    GLuint program = createProgram();
+    for (unsigned i = 0; i < 2; ++i) {
+        GLuint shader = createShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+        shaderSource(shader, 1, &sources[i], nullptr);
+        compileShader(shader);
+        GLint ok = 0;
+        getShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[2048] = {};
+            getShaderInfoLog(shader, sizeof(log), nullptr, log);
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Presentation shader compilation failed: %s", log);
+            std::abort();
+        }
+        attachShader(program, shader);
+        deleteShader(shader);
+    }
+    linkProgram(program);
+    GLint ok = 0;
+    getProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[2048] = {};
+        getProgramInfoLog(program, sizeof(log), nullptr, log);
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Presentation shader linking failed: %s", log);
+        std::abort();
+    }
+    return program;
+}
+
+
 Renderer::Renderer(WinApplication* application, Window *window)
     :   m_application(application)
     ,   m_window(window)
@@ -49,6 +105,14 @@ Renderer::Renderer(WinApplication* application, Window *window)
         glEnable(GL_DEBUG_OUTPUT);
         glDebugMessageCallback(errorCallback, 0);
     }
+
+    m_presentationProgram = createPresentationProgram();
+    auto getUniform = reinterpret_cast<PFNGLGETUNIFORMLOCATIONPROC>(SDL_GL_GetProcAddress("glGetUniformLocation"));
+    auto uniform1i = reinterpret_cast<PFNGLUNIFORM1IPROC>(SDL_GL_GetProcAddress("glUniform1i"));
+    m_inverseGammaUniform = getUniform(m_presentationProgram, "u_inverseGamma");
+    presentationUseProgram(m_presentationProgram);
+    uniform1i(getUniform(m_presentationProgram, "u_scene"), 0);
+    presentationUseProgram(0);
 
     glGenTextures(1, &m_texture);
     glBindTexture(GL_TEXTURE_2D, m_texture);
@@ -139,8 +203,31 @@ void Renderer::present()
     static unsigned diagnosticFrames = 0;
     if (diagnosticFrames++ < 4) SDL_Log("Presenting frame: window %u, %ux%u, texture %u", SDL_GetWindowID(m_window->m_window), m_width, m_height, m_texture);
     Gamepad::updateKeys();
-    // Presentation is a plain texture copy; Glide draw state must not affect it.
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(m_window->m_window, &w, &h);
+    drawPresentation(w, h);
+    glFlush();
+    static unsigned readbackFrames = 0;
+    if (++readbackFrames == 30 || readbackFrames == 120) {
+        unsigned char sample[8*8*3] = {};
+        glReadPixels(w/2-4, h/2-4, 8, 8, GL_RGB, GL_UNSIGNED_BYTE, sample);
+        unsigned sum = 0;
+        for (auto value : sample) sum += value;
+        SDL_Log("Presentation diagnostics: frame=%u GPU center RGB sum=%u GL error=0x%x", readbackFrames, sum, glGetError());
+    }
+    SDL_GL_SwapWindow(m_window->m_window);
+}
+
+void Renderer::drawPresentation(int w, int h)
+{
+    // Correct the completed image, leaving scene textures and transparency intact.
+    GLint previousProgram = 0, previousTexture = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousTexture);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
+    presentationActiveTexture(GL_TEXTURE0);
+    presentationUseProgram(m_presentationProgram);
+    presentationUniform1f(m_inverseGammaUniform, 1.f / m_application->gammaCorrection());
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
@@ -149,8 +236,6 @@ void Renderer::present()
     glColor4f(1.f, 1.f, 1.f, 1.f);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    int w, h;
-    onMainThread([&] { SDL_GetWindowSizeInPixels(m_window->m_window, &w, &h); });
 
     const bool wideFrame=isWidescreenRaceFrame();
     const float texLeft=wideFrame ? 0.f : float((m_canvasWidth-m_width)/2)/m_canvasWidth;
@@ -166,9 +251,11 @@ void Renderer::present()
     // Render the game texture into the aspect-ratio-correct viewport
     glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
     glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
     glLoadIdentity();
     glOrtho(0, m_width, m_height, 0, -1.0f, 1.0f);
     glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
     glLoadIdentity();
 
     glBegin(GL_TRIANGLES);
@@ -186,17 +273,12 @@ void Renderer::present()
         glTexCoord2f(texLeft, 1.f);
         glVertex3f(0.f, GLfloat(m_height), 1.f);
     glEnd();
-    glFlush();
-    static unsigned readbackFrames = 0;
-    if (++readbackFrames == 30 || readbackFrames == 120) {
-        unsigned char sample[8*8*3] = {};
-        glReadPixels(w/2-4, h/2-4, 8, 8, GL_RGB, GL_UNSIGNED_BYTE, sample);
-        unsigned sum = 0;
-        for (auto value : sample) sum += value;
-        SDL_Log("Presentation diagnostics: frame=%u GPU center RGB sum=%u GL error=0x%x", readbackFrames, sum, glGetError());
-    }
-    SDL_GL_SwapWindow(m_window->m_window);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    presentationUseProgram(GLuint(previousProgram));
     glPopAttrib();
+    presentationActiveTexture(GLenum(previousTexture));
 }
 
 void Renderer::uploadBuffer(x86::reg32 address)

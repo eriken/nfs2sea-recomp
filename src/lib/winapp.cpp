@@ -11,9 +11,16 @@
 #include <winapi/ddraw.h>
 #include <winapi/glide2x.h>
 #include <algorithm>
+#include <cmath>
 
 namespace win32
 {
+
+void WinApplication::setGammaCorrection(float correction)
+{
+    if (std::isfinite(correction) && correction > 0.f && std::isfinite(1.f / correction))
+        m_gammaCorrection.store(correction, std::memory_order_relaxed);
+}
 
 static x86::reg32 s_resourceIndex;
 static SDL_AtomicInt s_resourceCount;

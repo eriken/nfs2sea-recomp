@@ -42,6 +42,7 @@ private: // friend class GlideRenderer
     void clearCurrent();
 
 private:
+    void drawPresentation(int width, int height);
     void update();
     void uploadBuffer(x86::reg32 address);
     x86::reg32 getFrontBuffer() const;
@@ -52,6 +53,8 @@ private:
     Window*         m_window;
     void*           m_renderer;
     unsigned int    m_texture;
+    unsigned int    m_presentationProgram = 0;
+    int             m_inverseGammaUniform = -1;
     MemMap*         m_videoMemory;
     x86::reg32      m_currentBuffer;
     x86::reg32      m_pendingLfbBuffer;

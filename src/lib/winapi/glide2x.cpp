@@ -914,10 +914,8 @@ static void grDrawPoint(WinApplication* app, x86::CPU& cpu, const GrVertex *a)
 
 static void grGammaCorrectionValue(WinApplication* app, x86::CPU& cpu, float correction)
 {
-    NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(correction);
-    //NFS2_ASSERT(false);
+    app->setGammaCorrection(correction);
 }
 
 static void grDepthBiasLevel(WinApplication* app, x86::CPU& cpu, x86::sreg16 bias)

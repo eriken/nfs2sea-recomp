@@ -1,3 +1,10 @@
+## Changes in 0.3.20
+
+- Make the in-game brightness setting affect menus and races in every Video mode.
+- Apply gamma correction to the completed image while preserving transparency, 4× MSAA, and the original scene textures.
+- Share brightness changes across the software menu and Glide rendering contexts.
+- Add GPU brightness checks for Original, Enhance, Enhance 2x, and Native, including neutral brightness, black and white levels, and invalid gamma values.
+
 ## Changes in 0.3.19
 
 - Replace Graphics and the separate Fullscreen toggle with Video modes: Original, Enhance, Enhance 2x and Native.

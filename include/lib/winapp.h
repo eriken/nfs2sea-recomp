@@ -6,6 +6,7 @@
 #include    <cpu.h>
 #include    <fpu.h>
 #include    <lib/memmap.h>
+#include    <atomic>
 #include    <map>
 #include    <string>
 #include    <unordered_map>
@@ -164,6 +165,9 @@ public:
 
     void terminate();
 
+    float gammaCorrection() const { return m_gammaCorrection.load(std::memory_order_relaxed); }
+    void setGammaCorrection(float correction);
+
     GameSession& gameSession() { return m_gameSession; }
 
 public:
@@ -186,6 +190,7 @@ protected:
     x86::reg32 allocateResourceFixed(GenericResource *resource, x86::reg32 fixedHandle);
 
 private:
+    std::atomic<float>                      m_gammaCorrection{1.f};
     GameSession                             m_gameSession;
     x86::reg8*                              m_memory;
     MemMap*                                 m_appName;
