@@ -26,6 +26,8 @@ struct Fixture : win32::WinApplication {
 };
 int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return 1;
+    const bool softwareWrap = argc > 1 && std::strcmp(argv[1], "--atlas-wrap-software") == 0;
+    if (softwareWrap) SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 0);
     int result = 0;
     {
         Fixture app;
@@ -46,7 +48,7 @@ int main(int argc, char** argv) {
             for (unsigned i=0; i<64*64; ++i) app.getMemory<x86::reg16>(address+i*2) = 0x001f;
             renderer.unlock(1);
         }
-        const bool wrapEdges = argc > 1 && std::strcmp(argv[1], "--atlas-wrap") == 0;
+        const bool wrapEdges = softwareWrap || (argc > 1 && std::strcmp(argv[1], "--atlas-wrap") == 0);
         const bool tileEdges = wrapEdges || (argc > 1 && std::strcmp(argv[1], "--atlas-edges") == 0);
         auto quad = [&](float left, float right, float reciprocalW=1.f, float z=0.f) {
             win32::GrVertex v[4] = {};
@@ -59,7 +61,10 @@ int main(int argc, char** argv) {
             v[1].x=right; v[1].y=0;
             v[2].x=left; v[2].y=64;
             v[3].x=right; v[3].y=64;
-            if (tileEdges) {
+            // Hold UV at the texture corner for the wrap assertion. Different
+            // MSAA implementations can shade at different sample locations;
+            // interpolating UV here would change the expected tap mix.
+            if (tileEdges && !wrapEdges) {
                 v[1].tmuvtx[0].sow=v[3].tmuvtx[0].sow=256.f*reciprocalW;
                 v[2].tmuvtx[0].tow=v[3].tmuvtx[0].tow=256.f*reciprocalW;
             }
@@ -146,6 +151,7 @@ int main(int argc, char** argv) {
         }
         if (wrapEdges) {
             const auto* corner=pixels.data();
+            std::printf("Wrapped corner RGB: %u,%u,%u\n",corner[0],corner[1],corner[2]);
             if (!(corner[0]>40 && corner[0]<90 && corner[2]>170 && corner[2]<210)) result=5;
         } else if (tileEdges) {
             for (unsigned i=0; i<width-scale*2; ++i) {

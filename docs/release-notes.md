@@ -1,4 +1,4 @@
-## Changes in 0.3.16
+## Changes in 0.3.17
 
 - Include 4× MSAA in Original, Enhanced 2× and Enhanced 3× graphics settings to smooth polygon edges without another launcher option.
 - Preserve front/back surfaces, software menu backgrounds, transparency and mirror clipping when resolving multisampled frames.
