@@ -71,7 +71,9 @@ void GameSession::enterMainMenu(WinApplication* app) {
     if (m_ready) return;
     m_ready = true;
     m_path = std::filesystem::path(File::getDataDirectory()) / "session-state.dat";
-    restore(app, m_path);
+    // Multiplayer uses only its live setup and standings, never an offline bank.
+    if (app->getMemory<uint8_t>(0x510b79) == 0) restore(app, m_path);
+    selectTournamentTrack(app);
 }
 
 bool GameSession::restore(WinApplication* app, const std::filesystem::path& path, int expectedMode) {
@@ -120,6 +122,7 @@ bool GameSession::restore(WinApplication* app, const std::filesystem::path& path
 void GameSession::save(WinApplication* app, bool advanceKnockout) {
     if (!m_ready || m_modeEditing || app->getMemory<uint8_t>(0x510b79) != 0 ||
         app->getMemory<uint8_t>(0x510b7a) > 2) return;
+    selectTournamentTrack(app);
     Payload payload{};
     auto out = payload.data();
     for (auto range : settings) copyFrom(app, out, range.address, range.size);
@@ -181,6 +184,36 @@ void GameSession::afterMenu(WinApplication* app) {
     for (auto range : selections) copyTo(app, selection, range.address, range.size);
     restore(app, modePath(m_path, mode), int(mode));
     save(app);
+}
+
+void GameSession::selectTournamentTrack(WinApplication* app) {
+    if (m_modeEditing || app->getMemory<uint8_t>(0x510b7a) != 1) return;
+    unsigned next = 0;
+    if (app->getMemory<uint32_t>(tournamentPointer) == tournament) {
+        // The native display order (407150) and results mask (413660) have
+        // different indices. Scan unfinished tracks in the existing order,
+        // including saves made when tracks could be chosen out of order.
+        constexpr uint8_t completedBits[] = {0x01, 0x02, 0x10, 0x04, 0x08, 0x20, 0x40};
+        const auto completed = app->getMemory<uint8_t>(tournament + 0x2c4);
+        while (next < 7 && (completed & completedBits[next])) ++next;
+        // Leave the final results/completion transition to the original game.
+        if (next == 7) return;
+    }
+    if (app->getMemory<uint8_t>(0x510b80) != next) {
+        app->getMemory<uint8_t>(0x510b80) = uint8_t(next);
+        app->getMemory<uint32_t>(0x510b84) = 0; // Rebuilt by the native race setup.
+    }
+}
+
+void GameSession::updateTournamentMenu(WinApplication* app) {
+    if (app->getMemory<uint8_t>(0x510b7a) != 1) return;
+    // Same hidden-item flag used by Knockout, without changing its rules.
+    app->getMemory<uint8_t>(0x4d1d2c) |= 1;
+    selectTournamentTrack(app);
+}
+
+GameSessionMenuUpdate::~GameSessionMenuUpdate() {
+    m_app->gameSession().updateTournamentMenu(m_app);
 }
 
 GameSessionMenu::GameSessionMenu(WinApplication* app, uint32_t menu)

@@ -62,13 +62,24 @@ The release contains only the launcher, translator, runtime and supporting libra
 The privately compiled game is placed in a local macOS app bundle for Dock and
 app-switching integration; it is not included in the download.
 
+Tournament follows the existing track order automatically, skipping completed
+tracks and hiding the Location selector in both single-player and multiplayer.
+Multiplayer Tournament progress lasts only for the current session and does not
+load or overwrite offline saves. Use **Reset Tournament Progress…** in
+the launcher to restart from the first track with cleared standings. The reset
+keeps your car and opponent setup and leaves Single Race and Knockout progress
+unchanged. Close the game before resetting; the action applies to the selected
+disc and does not launch or rebuild the game.
+
 Offline race setup is remembered between sessions: race mode, track, car, and
 opponents return on the main menu. Tournament standings and knockout progress
 are saved when leaving the race/results menus. An interrupted race starts again
 from the beginning. Each mode keeps its own setup and event progress: switching
 to Single Race suspends a Tournament or Knockout, and switching back resumes it,
 even after restarting the game. A mode with no saved session keeps your current
-car and location; a saved session restores its selections.
+car; Single Race and Knockout also keep the current location. Tournament selects
+its location from the unfinished tracks. Saved sessions restore their car and
+opponent settings.
 
 The launcher hides while the game runs and returns when it closes. Exit to System
 uses the original in-game Yes/No confirmation, controlled with the stick and A

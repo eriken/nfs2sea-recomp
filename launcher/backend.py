@@ -204,6 +204,62 @@ def game_bundle(directory, resources, log):
     return contents / 'MacOS/nfs2sea'
 
 
+def reset_tournament_progress(game_data):
+    """Reset our versioned Tournament records, retaining race preferences."""
+    settings_size = 0x56 + 4 + 0xb2
+    tournament_end = settings_size + 1 + 8 + 0x2c8
+    payload_size = tournament_end + 1 + 0x12 + 9
+    updates = {}
+    for name in ('session-tournament.dat', 'session-state.dat'):
+        path = game_data / name
+        if not path.exists():
+            continue
+        if path.stat().st_size != 12 + payload_size:
+            raise RuntimeError('Saved race data is damaged. Tournament progress was not reset.')
+        record = path.read_bytes()
+        payload = bytearray(record[12:])
+        def checksum(data):
+            value = 2166136261
+            for byte in data:
+                value = ((value ^ byte) * 16777619) & 0xffffffff
+            return value
+        if (record[:8] != b'NFS2SES\x01' or
+                int.from_bytes(record[8:12], 'little') != checksum(payload) or
+                payload[5] != 0 or payload[6] > 2 or
+                payload[settings_size] > 1 or payload[tournament_end] > 2 or
+                (payload[settings_size] and payload[6] != 1) or
+                (payload[tournament_end] and payload[6] != 2)):
+            raise RuntimeError('Saved race data is damaged. Tournament progress was not reset.')
+        if payload[6] != 1:
+            continue
+        payload[12] = 0  # First track; native setup refreshes its cached record.
+        payload[16:20] = bytes(4)
+        payload[settings_size:tournament_end] = bytes(tournament_end - settings_size)
+        updates[path] = record[:8] + checksum(payload).to_bytes(4, 'little') + payload
+    # Validate every record and stage all writes before replacing any save.
+    if updates:
+        with TemporaryDirectory(prefix='.reset-tournament-', dir=game_data) as temporary:
+            for path, data in updates.items():
+                (Path(temporary) / path.name).write_bytes(data)
+            for path in updates:
+                os.replace(Path(temporary) / path.name, path)
+    return bool(updates)
+
+
+def reset_selected_tournament(image, cache_root):
+    if not image.is_file():
+        raise RuntimeError('Choose your game disc image before resetting Tournament progress.')
+    with open_disc_image(image, cache_root, status) as iso:
+        iso_hash = digest(iso)
+        installations = cache_root / 'Installations'
+        data = installations / iso_hash / 'GameData'
+        if not data.is_dir():
+            data = latest_legacy_game_data(installations, iso_hash)
+        if data is None:
+            return False
+        return reset_tournament_progress(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', '--iso', dest='image', required=True, type=Path)
@@ -215,6 +271,7 @@ def main():
     parser.add_argument('--disable-idle-demo', action='store_true')
     parser.add_argument('--skip-intro', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--reset-tournament', action='store_true')
     args = parser.parse_args()
     args.cache_root.mkdir(parents=True, exist_ok=True)
     log_path = args.cache_root / 'launcher.log'
@@ -226,6 +283,11 @@ def main():
             return 1
         log.truncate(0)
         try:
+            if args.reset_tournament:
+                changed = reset_selected_tournament(args.image.resolve(), args.cache_root.resolve())
+                status('Tournament progress reset. Your next Tournament starts from the first track.' if changed
+                       else 'No saved Tournament progress was found.')
+                return 0
             directory, game_data = prepare(args.image.resolve(), args.resources.resolve(), args.cache_root.resolve(), log)
             if args.prepare_only:
                 status('Your game is ready.')

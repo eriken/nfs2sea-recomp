@@ -33,6 +33,7 @@ static bool checkSessions(const std::filesystem::path& root) {
             if (mode == 1) {
                 app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
                 app.getMemory<uint16_t>(0x510b68) = 3; // Tournament round.
+                app.set(0x510b6c, 0x13); // First three tracks completed.
                 app.getMemory<uint16_t>(0x510b58) = 21; // Championship points.
                 app.set(0x5108a0, 5); // Standings order.
                 app.getMemory<uint32_t>(0x510a54) = 0xdeadbeef; // Embedded handle.
@@ -153,6 +154,7 @@ static bool checkModeSwitches(const std::filesystem::path& root) {
         app.set(0x510d13, 1);
         app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
         app.getMemory<uint16_t>(0x510b68) = 3;
+        app.set(0x510b6c, 0x13);
         app.getMemory<uint16_t>(0x510b58) = 21;
         app.set(0x5108a0, 5);
         CHECK(switchMode(app, 0));
@@ -231,12 +233,15 @@ static bool checkModeSelectionDefaults(const std::filesystem::path& root) {
         app.set(0x510baa, 0);
         app.set(0x510bb1, 0);
         app.gameSession().afterMenu(&app);
-        CHECK(app.get(0x510b7a) == 1 && app.get(0x510b80) == 3);
-        CHECK(app.getMemory<uint32_t>(0x510b84) == 12345);
+        CHECK(app.get(0x510b7a) == 1 && app.get(0x510b80) == 0);
+        CHECK(app.getMemory<uint32_t>(0x510b84) == 0);
         CHECK(app.get(0x510b8f) == 8 && app.get(0x510b98) == 4);
         CHECK(app.get(0x510baa) == 6 && app.get(0x510bb1) == 2);
         // Different destination selections must still be restored from disk.
         app.set(0x510b80, 5);
+        app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
+        app.getMemory<uint16_t>(0x510b68) = 5;
+        app.set(0x510b6c, 0x1f);
         app.set(0x510b8f, 9);
         app.gameSession().save(&app);
         CHECK(switchMode(app, 0));
@@ -260,10 +265,120 @@ static bool checkModeSelectionDefaults(const std::filesystem::path& root) {
     return true;
 }
 
+static bool checkTournamentOrder(const std::filesystem::path& root) {
+    std::filesystem::create_directory(root);
+    win32::File::setDataDirectory(root.string().c_str());
+    constexpr unsigned bits[] = {1, 2, 16, 4, 8, 32, 64};
+    for (unsigned mask = 0; mask < 127; ++mask) {
+        unsigned next = 0;
+        while (mask & bits[next]) ++next;
+        {
+            Fixture app;
+            app.gameSession().enterMainMenu(&app);
+            app.set(0x510b7a, 1);
+            app.set(0x510b80, 6);
+            app.getMemory<uint32_t>(0x510b84) = 12345;
+            app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
+            app.set(0x510b6c, mask);
+            app.set(0x4d1d2c, 0x20); // Native refresh leaves Location visible.
+            { win32::GameSessionMenuUpdate update(&app); }
+            CHECK(app.get(0x510b80) == next && app.get(0x4d1d2c) == 0x21);
+            CHECK(app.getMemory<uint32_t>(0x510b84) == (next == 6 ? 12345u : 0u));
+            app.set(0x510b8f, 8);
+            app.gameSession().save(&app);
+        }
+        Fixture resumed;
+        resumed.gameSession().enterMainMenu(&resumed);
+        CHECK(resumed.get(0x510b80) == next && resumed.get(0x510b6c) == mask);
+        CHECK(resumed.get(0x510b8f) == 8);
+    }
+    for (unsigned mode : {0u, 2u}) {
+        Fixture app;
+        app.set(0x510b7a, mode); app.set(0x510b80, 5);
+        app.set(0x4d1d2c, mode == 2 ? 1 : 0);
+        { win32::GameSessionMenuUpdate update(&app); }
+        CHECK(app.get(0x510b80) == 5 && app.get(0x4d1d2c) == (mode == 2 ? 1u : 0u));
+    }
+    Fixture app;
+    app.set(0x510b7a, 1);app.set(0x510b80, 5);
+    app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
+    app.set(0x510b6c, 127);
+    app.gameSession().updateTournamentMenu(&app);
+    CHECK(app.get(0x510b80) == 5); // Native final-results transition is preserved.
+    return true;
+}
+
+static bool checkMultiplayerTournaments(const std::filesystem::path& root) {
+    std::filesystem::create_directory(root);
+    win32::File::setDataDirectory(root.string().c_str());
+    {
+        Fixture app;
+        app.gameSession().enterMainMenu(&app);
+        app.set(0x510b7a, 1);app.set(0x510b8f, 8);app.set(0x510d13, 6);
+        app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
+        app.set(0x510b6c, 0x13);app.getMemory<uint16_t>(0x510b68) = 3;
+        app.getMemory<uint16_t>(0x510b58) = 21;
+        app.gameSession().save(&app);
+    }
+    auto read = [](const std::filesystem::path& path) {
+        std::ifstream stream(path, std::ios::binary);
+        return std::vector<char>((std::istreambuf_iterator<char>(stream)), {});
+    };
+    const auto active = read(root / "session-state.dat");
+    const auto bank = read(root / "session-tournament.dat");
+    // All native multiplayer connection types obey the Tournament location
+    // policy, but neither load nor overwrite the separately saved offline run.
+    for (unsigned connection : {1u, 2u, 3u, 4u}) {
+        {
+            Fixture app;
+            app.set(0x510b79, connection);app.set(0x510b7a, 1);
+            app.set(0x510b8f, 4);app.set(0x510d13, 2);app.set(0x510b80, 5);
+            app.getMemory<uint32_t>(0x4d54d4) = 0x5108a8;
+            app.set(0x510b6c, 0x05);app.getMemory<uint16_t>(0x510b68) = 2;
+            app.getMemory<uint16_t>(0x510b58) = 10;
+            app.gameSession().enterMainMenu(&app);
+            CHECK(app.get(0x510b79) == connection && app.get(0x510b80) == 1);
+            CHECK(app.get(0x510b8f) == 4 && app.get(0x510d13) == 2);
+            CHECK(app.getMemory<uint16_t>(0x510b58) == 10);
+            app.set(0x4d1d2c, 0x20);
+            { win32::GameSessionMenuUpdate update(&app); }
+            CHECK(app.get(0x4d1d2c) == 0x21 && app.get(0x510b80) == 1);
+            app.set(0x510b6c, 0x07); // Finish the next track during this live event.
+            { win32::GameSessionMenuUpdate update(&app); }
+            CHECK(app.get(0x510b80) == 2);
+            app.getMemory<uint32_t>(0x56000c) = 0x510b7a;
+            CHECK(!app.gameSession().preserveModeChange(&app, 0x560000));
+            { win32::GameSessionMenu menu(&app, 0x4d1db0); }
+            app.gameSession().save(&app, true);
+        }
+        CHECK(read(root / "session-state.dat") == active);
+        CHECK(read(root / "session-tournament.dat") == bank);
+        {
+            Fixture offline;
+            offline.gameSession().enterMainMenu(&offline);
+            CHECK(offline.get(0x510b79) == 0 && offline.get(0x510b80) == 3);
+            CHECK(offline.get(0x510b8f) == 8 && offline.get(0x510d13) == 6);
+            CHECK(offline.getMemory<uint16_t>(0x510b58) == 21);
+        }
+    }
+    const auto fresh = root / "fresh";
+    std::filesystem::create_directory(fresh);
+    win32::File::setDataDirectory(fresh.string().c_str());
+    {
+        Fixture app;
+        app.set(0x510b79, 1);app.set(0x510b7a, 1);app.set(0x510b80, 5);
+        { win32::GameSessionMenu menu(&app, 0x4d1db0); }
+        CHECK(app.get(0x510b80) == 0); // A new multiplayer event starts at track one.
+        app.gameSession().save(&app);
+    }
+    CHECK(std::filesystem::is_empty(fresh));
+    return true;
+}
+
 int main() {
     const auto root = std::filesystem::temp_directory_path() / ("nfs2sea-session-" + std::to_string(SDL_GetPerformanceCounter()));
     std::filesystem::create_directory(root);
-    const bool passed = checkSessions(root) && checkModeSwitches(root / "modes") && checkModeSelectionDefaults(root / "selections");
+    const bool passed = checkSessions(root) && checkModeSwitches(root / "modes") && checkModeSelectionDefaults(root / "selections") && checkTournamentOrder(root / "order") && checkMultiplayerTournaments(root / "multiplayer");
     std::filesystem::remove_all(root);
     return passed ? 0 : 1;
 }

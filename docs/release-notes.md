@@ -1,3 +1,12 @@
+## Changes in 0.3.18
+
+- Hide Location in single-player and multiplayer Tournament modes and automatically select the next unfinished track in the existing order.
+- Skip completed tracks in older Tournament saves, including events previously raced out of order.
+- Add Reset Tournament Progress to the launcher with a confirmation dialog. Restart from the first track with cleared standings while retaining car and opponent settings.
+- Keep Single Race and Knockout saves unchanged when resetting a Tournament.
+- Keep multiplayer Tournament progress within the current session without loading or overwriting offline saves.
+- Add regression coverage for Tournament progression, reset validation, multiplayer save isolation and launcher locking.
+
 ## Changes in 0.3.17
 
 - Include 4× MSAA in Original, Enhanced 2× and Enhanced 3× graphics settings to smooth polygon edges without another launcher option.

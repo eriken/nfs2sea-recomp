@@ -105,6 +105,10 @@ def install_gamepad_hooks(generated):
 
 def install_session_hooks(generated):
     hooks = {
+        # Native visibility is recalculated after every setup change. Apply the
+        # Tournament restriction on every return, after that native work.
+        'void Application::sub_40eb00(WinApplication* app, x86::CPU& cpu)\n{':
+            '{}\n    win32::GameSessionMenuUpdate tournamentMenu(app);',
         # Suspend a local mode instead of asking to destroy its tournament.
         'void Application::sub_410e20(WinApplication* app, x86::CPU& cpu)\n{':
             '{}\n    if (app->gameSession().preserveModeChange(app, cpu.eax)) {\n'

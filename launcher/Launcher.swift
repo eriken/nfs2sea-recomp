@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class LauncherModel: ObservableObject {
     @Published var iso: URL?
     @Published var busy = false
+    @Published var confirmTournamentReset = false
     @Published var status = "Choose your game disc image to begin."
     @Published var error: String?
     @Published var needsTools = false
@@ -51,11 +52,21 @@ final class LauncherModel: ObservableObject {
     }
 
     func launch(renderScale: Int, fullscreen: Bool, widescreen: Bool, disableIdleDemo: Bool, skipIntro: Bool) {
+        runBackend(renderScale: renderScale, fullscreen: fullscreen, widescreen: widescreen,
+                   disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
+    }
+
+    func resetTournamentProgress() {
+        runBackend(resetTournament: true)
+    }
+
+    private func runBackend(renderScale: Int = 1, fullscreen: Bool = false, widescreen: Bool = false,
+                            disableIdleDemo: Bool = false, skipIntro: Bool = false, resetTournament: Bool = false) {
         guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
         busy = true
         error = nil
         needsTools = false
-        status = "Preparing to launch…"
+        status = resetTournament ? "Resetting Tournament progress…" : "Preparing to launch…"
         let library = library
         Task.detached { [self] in
             let tools = Process()
@@ -64,16 +75,18 @@ final class LauncherModel: ObservableObject {
             tools.standardOutput = FileHandle.nullDevice
             tools.standardError = FileHandle.nullDevice
             do {
-                try tools.run()
-                tools.waitUntilExit()
-                if tools.terminationStatus != 0 {
-                    await MainActor.run {
-                        self.needsTools = true
-                        self.error = "Apple’s Command Line Tools are needed to prepare your game. Install them, then press Launch again."
-                        self.status = "One-time setup required."
-                        self.busy = false
+                if !resetTournament {
+                    try tools.run()
+                    tools.waitUntilExit()
+                    if tools.terminationStatus != 0 {
+                        await MainActor.run {
+                            self.needsTools = true
+                            self.error = "Apple’s Command Line Tools are needed to prepare your game. Install them, then press Launch again."
+                            self.status = "One-time setup required."
+                            self.busy = false
+                        }
+                        return
                     }
-                    return
                 }
                 let task = Process()
                 let pipe = Pipe()
@@ -81,6 +94,7 @@ final class LauncherModel: ObservableObject {
                 task.arguments = [resources.appendingPathComponent("backend.py").path,
                                   "--image", iso.path, "--resources", resources.path,
                                   "--cache-root", library.path, "--render-scale", String((1...3).contains(renderScale) ? renderScale : 1)]
+                if resetTournament { task.arguments?.append("--reset-tournament") }
                 if fullscreen { task.arguments?.append("--fullscreen") }
                 if widescreen { task.arguments?.append("--widescreen") }
                 if disableIdleDemo { task.arguments?.append("--disable-idle-demo") }
@@ -116,7 +130,7 @@ final class LauncherModel: ObservableObject {
                     NSApp.unhide(nil)
                     NSApp.activate(ignoringOtherApps: true)
                     if task.terminationStatus != 0 && self.error == nil {
-                        self.error = "The game could not be prepared. Open the log for details."
+                        self.error = resetTournament ? "Tournament progress could not be reset. Open the log for details." : "The game could not be prepared. Open the log for details."
                     }
                 }
             } catch {
@@ -184,6 +198,8 @@ struct LauncherView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Skip intro on launch", isOn: $skipIntro).disabled(model.busy)
             Toggle("Disable idle demo", isOn: $disableIdleDemo).disabled(model.busy)
+            Button("Reset Tournament Progress…") { model.confirmTournamentReset = true }
+                .disabled(model.iso == nil || model.busy)
             VStack(alignment: .leading, spacing: 8) {
                 if model.busy { ProgressView().controlSize(.small) }
                 Text(model.status).font(.callout)
@@ -207,6 +223,12 @@ struct LauncherView: View {
             }
         }
         .padding(28).frame(width: 540)
+        .alert("Reset Tournament progress?", isPresented: $model.confirmTournamentReset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset Tournament", role: .destructive) { model.resetTournamentProgress() }
+        } message: {
+            Text("Your next Tournament starts from the first track with standings cleared. Your car and opponent setup are kept. Single Race and Knockout progress are unchanged.")
+        }
         .task { if model.iso == nil { model.chooseISO() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.activateRunningGame()

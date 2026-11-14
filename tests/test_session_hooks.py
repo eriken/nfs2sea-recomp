@@ -14,6 +14,7 @@ TARGETS = [
     '    // 00408189  8b1d28024d00           -mov ebx, dword ptr [0x4d0228]',
     'void Application::sub_410e20(WinApplication* app, x86::CPU& cpu)\n{',
     '    // 0040f6d1  803d9c0c510000         +cmp byte ptr [0x510c9c], 0',
+    'void Application::sub_40eb00(WinApplication* app, x86::CPU& cpu)\n{',
 ]
 
 class SessionHookTests(unittest.TestCase):
@@ -28,6 +29,7 @@ class SessionHookTests(unittest.TestCase):
             self.assertLess(result.index('gameSession().save(app, true)'), result.index(TARGETS[1]))
             self.assertLess(result.index('goto L_0x00408189'), result.index(TARGETS[2]))
             self.assertIn('original();', result)
+            self.assertIn('GameSessionMenuUpdate tournamentMenu(app)', result)
             self.assertIn('preserveModeChange(app, cpu.eax)', result)
             self.assertLess(result.index('gameSession().afterMenu(app)'), result.index(TARGETS[5]))
 
