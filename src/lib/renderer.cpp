@@ -97,7 +97,7 @@ void Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
     SDL_Log("Race canvas: %ux%u; horizontal margin=%u",m_canvasWidth,h,margin);
     setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_canvasWidth*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_canvasWidth*m_renderScale, m_height*m_renderScale, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
     clearCurrent();
     //glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, nullptr);
 }
@@ -240,7 +240,7 @@ void Renderer::uploadBuffer(x86::reg32 address)
     if (m_depth == 16)
     {
         //MemMap::fillDebugGraph(&m_application->getMemory<x86::reg16>(address) + m_width*2);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_width, m_height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, &m_application->getMemory<x86::reg16>(address));
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_width, m_height, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, &m_application->getMemory<x86::reg16>(address));
     }
     else
     {
@@ -251,7 +251,7 @@ void Renderer::uploadBuffer(x86::reg32 address)
             screenData[i] = m_colorPalette[srcData[i]];
         }
         //MemMap::fillDebugGraph(screenData + m_width*2);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, screenData);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_width, m_height, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, screenData);
         free(screenData);
     }
 }

@@ -32,6 +32,8 @@ Audio tracks are not imported; the port uses the game's audio files on the data
 track. The supported game revision is unchanged.
 
 Choose **Original**, **Enhanced 2×**, or **Enhanced 3×** in the launcher.
+All three modes include 4× MSAA to smooth polygon edges, with an automatic
+single-sample fallback if the graphics driver cannot provide it.
 Enhanced modes render 3D geometry at twice or three times the original width and
 height. They retain the original artwork and 4:3 proportions; 2× is a useful
 starting point. Settings apply on the next launch without rebuilding the game.

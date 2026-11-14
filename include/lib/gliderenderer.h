@@ -97,6 +97,8 @@ public:
     void drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c);
 
 private:
+    void bindRenderTarget(unsigned buffer);
+    void resolveTarget(unsigned buffer);
     void submitPending();
     void compileShaders();
     void flush();
@@ -105,6 +107,10 @@ private:
     Renderer*               m_renderer;
     unsigned int            m_depthBuffer;
     unsigned int            m_framebuffer;
+    unsigned int            m_resolveFramebuffer = 0;
+    std::array<unsigned int, 2> m_colorBuffers{};
+    std::array<bool, 2>      m_colorDirty{};
+    unsigned                m_samples = 0;
     GlVertex*               m_vertices;
     x86::reg32              m_vertexCount;
     std::vector<DrawCall>   m_drawCalls;

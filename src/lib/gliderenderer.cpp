@@ -52,6 +52,8 @@ static PFNGLGENRENDERBUFFERSPROC glGenRenderbuffers;
 static PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
 static PFNGLBINDRENDERBUFFERPROC glBindRenderbuffer;
 static PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
+static PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC glRenderbufferStorageMultisample;
+static PFNGLBLITFRAMEBUFFERPROC glBlitFramebuffer;
 static PFNGLDRAWBUFFERSPROC glDrawBuffers;
 
 static const char g_glVertexShader[] = ""
@@ -243,6 +245,13 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     glDrawBuffers = (PFNGLDRAWBUFFERSPROC)SDL_GL_GetProcAddress("glDrawBuffers");
     NFS2_ASSERT(glDrawBuffers);
 
+    glRenderbufferStorageMultisample = (PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)SDL_GL_GetProcAddress("glRenderbufferStorageMultisample");
+    if (!glRenderbufferStorageMultisample)
+        glRenderbufferStorageMultisample = (PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)SDL_GL_GetProcAddress("glRenderbufferStorageMultisampleEXT");
+    glBlitFramebuffer = (PFNGLBLITFRAMEBUFFERPROC)SDL_GL_GetProcAddress("glBlitFramebuffer");
+    if (!glBlitFramebuffer)
+        glBlitFramebuffer = (PFNGLBLITFRAMEBUFFERPROC)SDL_GL_GetProcAddress("glBlitFramebufferEXT");
+
     compileShaders();
     glGenTextures(1, &m_paletteTexture);
     glActiveTexture(GL_TEXTURE1);
@@ -272,17 +281,48 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     glGenBuffers(1, &m_vertexBuffer);
     glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
 
+    const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
+    const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
     glGenRenderbuffers(1, &m_depthBuffer);
     glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderer->m_canvasWidth*m_renderer->m_renderScale, m_renderer->m_height*m_renderer->m_renderScale);
-
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_depthBuffer);
     GLenum drawBuffers[1] = { GL_COLOR_ATTACHMENT0 };
     glDrawBuffers(1, drawBuffers);
-    SDL_Log("Glide framebuffer status: 0x%x, GL error=0x%x", glCheckFramebufferStatus(GL_FRAMEBUFFER), glGetError());
+
+    GLint maxSamples = 0;
+    if (glRenderbufferStorageMultisample && glBlitFramebuffer) glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    if (maxSamples >= 4) {
+        glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, width, height);
+        glGenRenderbuffers(2, m_colorBuffers.data());
+        bool complete = true;
+        for (auto color : m_colorBuffers) {
+            glBindRenderbuffer(GL_RENDERBUFFER, color);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, width, height);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+            complete = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) && complete;
+        }
+        const GLenum error = glGetError();
+        if (complete && error == GL_NO_ERROR) {
+            m_samples = 4;
+            glGenFramebuffers(1, &m_resolveFramebuffer);
+            glEnable(GL_MULTISAMPLE);
+        } else {
+            SDL_Log("Glide 4x MSAA allocation failed (GL error=0x%x); using single-sample rendering", error);
+            glDeleteRenderbuffers(2, m_colorBuffers.data());
+            m_colorBuffers.fill(0);
+        }
+    }
+    if (!m_samples) {
+        glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+        SDL_Log("Glide 4x MSAA unavailable; using single-sample rendering");
+    }
+    bindRenderTarget(m_renderBuffer);
+    NFS2_ASSERT(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    SDL_Log("Glide framebuffer: %ux%u, samples=%u, GL error=0x%x", width, height, m_samples, glGetError());
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     m_renderer->clearCurrent();
@@ -296,6 +336,8 @@ GlideRenderer::~GlideRenderer()
     onMainThread([&] {
         m_renderer->setCurrent();
         glDeleteFramebuffers(1, &m_framebuffer);
+        glDeleteFramebuffers(1, &m_resolveFramebuffer);
+        glDeleteRenderbuffers(2, m_colorBuffers.data());
         glDeleteRenderbuffers(1, &m_depthBuffer);
         glDeleteBuffers(1, &m_vertexBuffer);
         glDeleteTextures(1, &m_atlas);
@@ -395,8 +437,7 @@ void GlideRenderer::clear(x86::reg32 color)
     submitPending();
     m_renderer->setCurrent();
     glDepthMask(true);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
+    bindRenderTarget(m_renderBuffer);
     glEnable(GL_SCISSOR_TEST);
     const unsigned margin=raceWidescreenMargin();
     const bool wide=isWidescreenRaceFrame();
@@ -410,6 +451,7 @@ void GlideRenderer::clear(x86::reg32 color)
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    m_colorDirty[m_renderBuffer == 0 ? 0 : 1] = true;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     m_renderer->clearCurrent();
 }
@@ -452,6 +494,36 @@ void GlideRenderer::flush()
     m_drawCalls.push_back(dcall);
 }
 
+// Buffer 0 is the displayed/front surface; buffer 1 is the back surface.
+// Keep separate multisample colour surfaces so rendering/clearing either one
+// cannot overwrite the other, including across repeated swaps without a clear.
+void GlideRenderer::bindRenderTarget(unsigned buffer)
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
+    if (m_samples)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_colorBuffers[buffer == 0 ? 0 : 1]);
+    else
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buffer == 0 ? m_frontTexture : m_backTexture, 0);
+}
+
+void GlideRenderer::resolveTarget(unsigned buffer)
+{
+    if (!m_samples || !m_colorDirty[buffer]) return;
+    bindRenderTarget(buffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_resolveFramebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buffer == 0 ? m_frontTexture : m_backTexture, 0);
+    // The most recent draw may have been clipped to the rear-view mirror.
+    // Resolve the whole surface at identical dimensions, without resampling.
+    glPushAttrib(GL_SCISSOR_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
+    const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glPopAttrib();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_colorDirty[buffer] = false;
+}
+
 void GlideRenderer::submitPending()
 {
 #ifdef __APPLE__
@@ -467,11 +539,25 @@ void GlideRenderer::submitPending()
         m_renderer->uploadBuffer(m_renderer->m_pendingLfbBuffer);
         m_renderer->m_texture = displayed;
         m_renderer->m_pendingLfbBuffer = 0;
+        if (m_samples) {
+            // Replicate each software-background pixel into every sample before
+            // drawing geometry. This copy must ignore a stale mirror scissor.
+            bindRenderTarget(1);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, m_resolveFramebuffer);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_backTexture, 0);
+            glPushAttrib(GL_SCISSOR_BIT);
+            glDisable(GL_SCISSOR_TEST);
+            const unsigned width = m_renderer->m_canvasWidth*m_renderer->m_renderScale;
+            const unsigned height = m_renderer->m_height*m_renderer->m_renderScale;
+            glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glPopAttrib();
+            m_colorDirty[1] = true;
+        }
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderBuffer == 0 ? m_frontTexture : m_backTexture, 0);
+    bindRenderTarget(m_renderBuffer);
     if (m_vertexCount)
     {
+        m_colorDirty[m_renderBuffer == 0 ? 0 : 1] = true;
         glEnable(GL_SCISSOR_TEST);
         const unsigned margin=raceWidescreenMargin();
     const bool wide=isWidescreenRaceFrame();
@@ -557,9 +643,13 @@ void GlideRenderer::swap()
     }
     m_renderer->clearCurrent();
     submitPending();
-    std::swap(m_frontTexture, m_backTexture);
-    m_renderer->m_texture = m_frontTexture;
     m_renderer->setCurrent();
+    resolveTarget(0);
+    resolveTarget(1);
+    std::swap(m_frontTexture, m_backTexture);
+    std::swap(m_colorBuffers[0], m_colorBuffers[1]);
+    std::swap(m_colorDirty[0], m_colorDirty[1]);
+    m_renderer->m_texture = m_frontTexture;
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
     SDL_GL_SetSwapInterval(mode ? (int)(mode->refresh_rate / 60) : 1);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

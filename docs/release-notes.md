@@ -1,3 +1,10 @@
+## Changes in 0.3.16
+
+- Include 4× MSAA in Original, Enhanced 2× and Enhanced 3× graphics settings to smooth polygon edges without another launcher option.
+- Preserve front/back surfaces, software menu backgrounds, transparency and mirror clipping when resolving multisampled frames.
+- Fall back to single-sample rendering if the graphics driver cannot provide 4× MSAA.
+- Add GPU checks for actual four-sample buffers and antialiased edges at all three graphics levels.
+
 ## Changes in 0.3.15
 
 - Honor the game's colour-key transparency commands across the shared renderer.
