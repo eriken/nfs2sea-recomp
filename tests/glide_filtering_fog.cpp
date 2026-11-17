@@ -25,6 +25,18 @@ struct RendererTestAccess {
     static void release(Renderer& r) { r.clearCurrent(); }
 };
 struct GlideRendererTestAccess {
+    static void singleSample(GlideRenderer& g, Renderer& r) {
+        // Isolate mip derivatives from MSAA sample-grid differences between
+        // Apple's hardware and software rasterizers. Coverage is tested by
+        // the dedicated MSAA suite and by the earlier bilinear assertions.
+        RendererTestAccess::current(r);
+        auto bind = reinterpret_cast<PFNGLBINDRENDERBUFFERPROC>(SDL_GL_GetProcAddress("glBindRenderbuffer"));
+        auto storage = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEPROC>(SDL_GL_GetProcAddress("glRenderbufferStorage"));
+        bind(GL_RENDERBUFFER,g.m_depthBuffer);
+        storage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,r.getRenderWidth(),r.getRenderHeight());
+        g.m_samples=0;
+        RendererTestAccess::release(r);
+    }
     static float anisotropy(GlideRenderer& g) { return g.m_maxAnisotropy; }
     static void setAnisotropy(GlideRenderer& g, float value) { g.m_maxAnisotropy = value; }
     static bool sampler(GlideRenderer& g, Renderer& r, float expected) {
@@ -46,6 +58,8 @@ struct App : win32::WinApplication {
 int main(int argc, char** argv) {
     const bool fog = argc > 1 && std::strcmp(argv[1], "--fog") == 0;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return 1;
+    if (argc > 2 && std::strcmp(argv[2], "--software") == 0)
+        SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL,0);
     int failures=0;
     {
         App app;
@@ -157,6 +171,7 @@ int main(int argc, char** argv) {
 
             // All provided levels must be consumed with the format's byte stride.
             // Disable anisotropy only for deterministic LOD color assertions.
+            win32::GlideRendererTestAccess::singleSample(glide,renderer);
             const float anisotropy=win32::GlideRendererTestAccess::anisotropy(glide);
             win32::GlideRendererTestAccess::setAnisotropy(glide,1);
             const win32::TextureFormat formats[]={win32::TF_RGBA_8888,win32::TF_RGB_565,

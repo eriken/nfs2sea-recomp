@@ -169,3 +169,8 @@ if(BUILD_TESTING AND BUILD_GRAPHICS_TESTS)
         set_tests_properties(glide_${effect}_native PROPERTIES ENVIRONMENT "NFS2SEA_NATIVE_RESOLUTION=1;NFS2SEA_FULLSCREEN=0" TIMEOUT 30)
     endforeach()
 endif()
+
+if(APPLE AND BUILD_TESTING AND BUILD_GRAPHICS_TESTS)
+    add_test(NAME glide_filtering_software COMMAND glide_filtering_fog_test --filtering --software)
+    set_tests_properties(glide_filtering_software PROPERTIES TIMEOUT 30)
+endif()
