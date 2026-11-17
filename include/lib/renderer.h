@@ -2,6 +2,7 @@
 #define LIB_RENDERER_H_
 
 #include <lib/winapp.h>
+#include <lib/screenshot.h>
 #include <winapi/types.h>
 #include <lib/memmap.h>
 
@@ -43,6 +44,7 @@ private: // friend class GlideRenderer
 
 private:
     void drawPresentation(int width, int height);
+    void captureScreenshot();
     void update();
     void uploadBuffer(x86::reg32 address);
     x86::reg32 getFrontBuffer() const;
@@ -52,6 +54,7 @@ private:
     WinApplication* m_application;
     Window*         m_window;
     void*           m_renderer;
+    ScreenshotRequest m_screenshot;
     unsigned int    m_texture;
     unsigned int    m_presentationProgram = 0;
     int             m_inverseGammaUniform = -1;

@@ -793,6 +793,7 @@ UINT GetWindowsDirectoryA(WinApplication* app, x86::CPU& cpu,
     // There is no Windows directory in this runtime. The game's Tab screenshot
     // handler checks for failure here and returns to the race. Do not supply a
     // fake directory: that would enter the unsupported Glide readback path.
+    // The Mac renderer handles Tab independently and saves the completed frame.
     if (lpBuffer && uSize)
         lpBuffer[0] = '\0';
     return 0;

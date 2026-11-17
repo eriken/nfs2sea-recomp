@@ -1,3 +1,10 @@
+## Changes in 0.3.22
+
+- Press Tab to save PNG screenshots to Pictures/NFS II SE.
+- Capture the selected render resolution, brightness and widescreen view in races and menus.
+- Avoid repeated captures while Tab is held, preserve earlier screenshots and keep playing if a save fails.
+- Add screenshot checks for Original, Enhance, Enhance 2x, Native and software rendering.
+
 ## Changes in 0.3.21
 
 - Use hardware bilinear texture filtering and retain the supplied texture mipmaps.

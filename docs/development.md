@@ -10,7 +10,7 @@ rather than exact x87 80-bit arithmetic.
 ## Build from your own disc
 
 Requires an Apple Silicon Mac, Apple's command-line developer tools, Python
-3.9+, CMake, SDL3, and the supported SE disc revision. The address map currently
+3.9+, CMake, SDL3 3.4+, and the supported SE disc revision. The address map currently
 requires these SHA-256 hashes; the generator rejects other revisions explicitly:
 
 | Input | SHA-256 |
@@ -85,7 +85,7 @@ ctest --test-dir build-runtime --output-on-failure
 
 Graphics tests require a graphical macOS session. They cover texture filtering,
 fog, transparency, palette and upload ordering, depth, mirror clipping, MSAA,
-brightness, and Native-resolution rendering. They also run in the release pipeline:
+brightness, screenshot capture, and Native-resolution rendering. They also run in the release pipeline:
 
 ```sh
 cmake -S . -B build-runtime -DBUILD_GAME=OFF -DBUILD_GRAPHICS_TESTS=ON

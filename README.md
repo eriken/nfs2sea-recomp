@@ -41,6 +41,8 @@ scenery. Menus keep their original 4:3 layout. Video settings apply next launch;
 press **Option–Return** during play to switch between fullscreen and windowed mode.
 
 The launcher also has options to skip the intro and disable the idle menu demo.
+Press **Tab** to save a PNG screenshot in **Pictures → NFS II SE**. Captures use
+your selected render resolution and brightness, including widescreen races.
 
 ## Saves and progress
 
@@ -56,8 +58,8 @@ race modes alone. Multiplayer Tournament progress lasts for that session only.
 ## What to expect
 
 The port has been tested on an M3 Pro, including menus, racing and quitting.
-It's still experimental: intro and menu transitions need refinement, screenshots
-with Tab aren't supported, and some original graphics effects are incomplete.
+It's still experimental: intro and menu transitions need refinement, and some
+original graphics effects are incomplete.
 Coverage of other Macs, all tracks, long sessions, controllers and multiplayer
 is still limited. Ultrawide displays and split-screen also need more testing.
 

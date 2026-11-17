@@ -85,6 +85,7 @@ Renderer::Renderer(WinApplication* application, Window *window)
     :   m_application(application)
     ,   m_window(window)
     ,   m_renderer(onMainThread([&] { return SDL_GL_CreateContext(m_window->m_window); }))
+    ,   m_screenshot(onMainThread([&] { return SDL_GetWindowID(m_window->m_window); }))
     ,   m_videoMemory(new MemMap(800*600*2*2)) // double buffer 16 bits 800x600
     ,   m_currentBuffer(0)
     ,   m_pendingLfbBuffer(0)
@@ -215,7 +216,66 @@ void Renderer::present()
         for (auto value : sample) sum += value;
         SDL_Log("Presentation diagnostics: frame=%u GPU center RGB sum=%u GL error=0x%x", readbackFrames, sum, glGetError());
     }
+    if (m_screenshot.take()) captureScreenshot();
     SDL_GL_SwapWindow(m_window->m_window);
+}
+
+void Renderer::captureScreenshot()
+{
+    // Render the same completed image (including gamma) at game resolution,
+    // without desktop decorations or letterboxing from the window size.
+    const unsigned width=isWidescreenRaceFrame() ? m_renderWidth :
+        std::max(1u,unsigned(uint64_t(m_renderWidth)*m_width/m_canvasWidth));
+    const unsigned height=m_renderHeight;
+    auto gen=reinterpret_cast<PFNGLGENFRAMEBUFFERSPROC>(SDL_GL_GetProcAddress("glGenFramebuffers"));
+    auto bind=reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(SDL_GL_GetProcAddress("glBindFramebuffer"));
+    auto attach=reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DPROC>(SDL_GL_GetProcAddress("glFramebufferTexture2D"));
+    auto check=reinterpret_cast<PFNGLCHECKFRAMEBUFFERSTATUSPROC>(SDL_GL_GetProcAddress("glCheckFramebufferStatus"));
+    auto remove=reinterpret_cast<PFNGLDELETEFRAMEBUFFERSPROC>(SDL_GL_GetProcAddress("glDeleteFramebuffers"));
+    if (!gen || !bind || !attach || !check || !remove) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Screenshot failed: framebuffer readback unavailable");
+        return;
+    }
+    SDL_Surface* surface=SDL_CreateSurface(int(width),int(height),SDL_PIXELFORMAT_RGBA32);
+    if (!surface) { SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Screenshot failed: %s",SDL_GetError()); return; }
+    GLint previousFramebuffer=0,previousActiveTexture=0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING,&previousFramebuffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&previousActiveTexture);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    GLuint texture=0,framebuffer=0;
+    glGenTextures(1,&texture);
+    presentationActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D,texture);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    gen(1,&framebuffer); bind(GL_FRAMEBUFFER,framebuffer);
+    attach(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0); glReadBuffer(GL_COLOR_ATTACHMENT0);
+    bool captured=false;
+    if (check(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE) {
+        drawPresentation(int(width),int(height));
+        glPixelStorei(GL_PACK_ALIGNMENT,1);
+        glPixelStorei(GL_PACK_ROW_LENGTH,surface->pitch/4);
+        glPixelStorei(GL_PACK_SKIP_PIXELS,0); glPixelStorei(GL_PACK_SKIP_ROWS,0);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,surface->pixels);
+        captured=glGetError()==GL_NO_ERROR;
+    }
+    bind(GL_FRAMEBUFFER,GLuint(previousFramebuffer));
+    remove(1,&framebuffer); glDeleteTextures(1,&texture);
+    glPopClientAttrib(); glPopAttrib();
+    presentationActiveTexture(GLenum(previousActiveTexture));
+    if (captured) {
+        // OpenGL rows start at the bottom; PNG rows start at the top.
+        auto* pixels=static_cast<unsigned char*>(surface->pixels);
+        for (unsigned y=0;y<height/2;++y)
+            std::swap_ranges(pixels+size_t(y)*surface->pitch,pixels+size_t(y+1)*surface->pitch,
+                             pixels+size_t(height-1-y)*surface->pitch);
+        // Screenshots are opaque, even when scene buffers retain blend alpha.
+        for (unsigned y=0;y<height;++y) for (unsigned x=0;x<width;++x)
+            pixels[size_t(y)*surface->pitch+x*4+3]=255;
+        saveScreenshot(surface);
+    } else SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Screenshot failed: could not read rendered frame");
+    SDL_DestroySurface(surface);
 }
 
 void Renderer::drawPresentation(int w, int h)
