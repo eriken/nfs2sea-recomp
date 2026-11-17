@@ -40,7 +40,8 @@ Enable **Widescreen races** for a wider view without stretching the cars or
 scenery. Menus keep their original 4:3 layout. Video settings apply next launch;
 press **Option–Return** during play to switch between fullscreen and windowed mode.
 
-The launcher also has options to skip the intro and disable the idle menu demo.
+You can switch back to the launcher while playing, then choose **Return to Game**
+to resume. The launcher also has options to skip the intro and disable the idle menu demo.
 Press **Tab** to save a PNG screenshot in **Pictures → NFS II SE**. Captures use
 your selected render resolution and brightness, including widescreen races.
 

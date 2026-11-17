@@ -47,13 +47,16 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    var gameRunning: Bool {
+        busy && status == "Running Need for Speed II SE…"
+    }
+
     func activateRunningGame() {
-        guard busy, status == "Running Need for Speed II SE…",
+        guard gameRunning,
               let game = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.eriken.nfs2sea-game").first,
               !game.isTerminated else { return }
-        // Both Dock icons represent the user's current play session. Selecting
-        // the hidden launcher should return to the game, including its Space.
-        NSApp.hide(nil)
+        // Keep the launcher window available in the app switcher while the
+        // explicit button brings the running game forward.
         game.activate(options: [.activateAllWindows])
     }
 
@@ -139,7 +142,6 @@ final class LauncherModel: ObservableObject {
                             }
                             if line.hasPrefix("STATUS: ") {
                                 self.status = String(line.dropFirst(8))
-                                if self.status == "Running Need for Speed II SE…" { NSApp.hide(nil) }
                             }
                             if line.hasPrefix("ERROR: ") { self.error = String(line.dropFirst(7)) }
                         }
@@ -235,11 +237,16 @@ struct LauncherView: View {
                 }
                 Spacer()
                 if model.error != nil { Button("Open Log") { model.openLog() } }
-                Button("Launch") {
-                    model.launch(videoMode: videoMode, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
+                if model.gameRunning {
+                    Button("Return to Game") { model.activateRunningGame() }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Launch") {
+                        model.launch(videoMode: videoMode, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
+                    }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(model.iso == nil || model.busy)
                 }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(model.iso == nil || model.busy)
             }
         }
         .padding(28).frame(width: 540)
@@ -250,9 +257,6 @@ struct LauncherView: View {
             Text("Your next Tournament starts from the first track with standings cleared. Your car and opponent setup are kept. Single Race and Knockout progress are unchanged.")
         }
         .task { if model.iso == nil { model.chooseISO() } }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.activateRunningGame()
-        }
     }
 }
 

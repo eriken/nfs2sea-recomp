@@ -1,3 +1,8 @@
+## Changes in 0.3.23
+
+- Keep the launcher available in the background while the game is running so app switching can return to it.
+- Add Return to Game instead of automatically redirecting launcher activation to the game.
+
 ## Changes in 0.3.22
 
 - Press Tab to save PNG screenshots to Pictures/NFS II SE.
