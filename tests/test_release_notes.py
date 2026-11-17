@@ -13,7 +13,8 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_selects_tag_without_installation(self):
         body = notes.release_notes(self.document, 'v2.0')
-        self.assertIn('New feature.', body)
+        self.assertEqual(body, 'New feature.\n')
+        self.assertNotIn('Changes in', body)
         self.assertNotIn('Requires a disc.', body)
         self.assertNotIn('Installation and requirements', body)
         self.assertNotIn('Older change.', body)
@@ -26,4 +27,4 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_changelog_needs_no_requirements_section(self):
         self.assertEqual(notes.release_notes('## Changes in 2.0\nNew feature.\n', 'v2.0'),
-                         '## Changes in 2.0\nNew feature.\n')
+                         'New feature.\n')

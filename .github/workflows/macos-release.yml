@@ -64,5 +64,5 @@ jobs:
         run: |
           python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
           gh release create "$GITHUB_REF_NAME" release-assets/*.dmg release-assets/SHA256SUMS \
-            --verify-tag --latest --title "NFS II SE Launcher $GITHUB_REF_NAME — macOS ARM64" \
+            --verify-tag --latest --title "NFS II SE Launcher $(date -u +%F)" \
             --notes-file release-notes.md

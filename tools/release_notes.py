@@ -14,7 +14,7 @@ def release_notes(document, tag):
     matches = [s.strip() for s in sections if s.splitlines()[0:1] == [heading]]
     if len(matches) != 1:
         raise ValueError(f'Expected exactly one changelog entry for {tag}; found {len(matches)}')
-    return matches[0] + '\n'
+    return matches[0].partition('\n')[2].lstrip('\n') + '\n'
 
 
 def main():
