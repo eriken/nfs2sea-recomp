@@ -40,8 +40,12 @@ Native opens fullscreen and renders at the display drawable's pixel resolution,
 including Retina pixels, rather than a fixed multiple of 640×480. The standard
 4:3 view fits inside the display; widescreen races use the full drawable.
 All four modes include 4× MSAA, with a single-sample fallback if unavailable.
-Original textures and menu artwork retain their original detail. Settings apply
-on the next launch without rebuilding the game. Existing fullscreen preferences
+Textured draws use hardware bilinear filtering; mipmapped draws use trilinear
+filtering and up to 8× anisotropic filtering when the driver supports it. Original
+mip levels are retained, with missing smaller levels generated from resolved
+colours. Palette changes remain ordered with queued draws. Distance fog follows
+the game's Glide fog settings. Original textures and menu artwork retain their
+original detail. Settings apply on the next launch without rebuilding the game. Existing fullscreen preferences
 migrate to Native; existing windowed settings retain their rendering level.
 Press **Option–Return** during play to switch between fullscreen and windowed
 presentation. Render resolution and race aspect ratio are chosen at launch.
@@ -94,9 +98,10 @@ Tested on an Apple M3 Pro: intro/menu, race loading and play, pause/resume, and
 Quit to System. This is an experimental port. Intro/menu transition pacing needs
 refinement. Tab is the original screenshot key; screenshot capture is unsupported
 and the key is ignored safely.
-The inherited backend does not implement every Glide effect. Fog
-utilities are present, but fog is not yet applied to rendered pixels. All tracks,
-long sessions, controllers, multiplayer, and other macOS versions are unverified.
+The backend does not implement every Glide effect. Table-based and iterated-alpha
+fog are applied after colour combining, preserving transparency and alpha tests.
+All tracks, long sessions, controllers, multiplayer, and other macOS versions are
+unverified.
 Floating point uses double precision rather than exact x87 80-bit arithmetic.
 
 ## Build from your own disc
@@ -184,7 +189,10 @@ queued triangles retain their texture pixels when the same texture address is
 reused before a frame swap. It also checks late palette updates, clipped mirror
 clears and drawing, staged CPU backgrounds, separate front/back buffers, and
 overlapping surfaces in W-depth and Z-depth modes. Texture-edge checks also verify
-clamping at Original, 2×, and 3×, while preserving requested wrapping. It requires a graphical macOS session, and is also
+clamping at Original, 2×, and 3×, while preserving requested wrapping. Filtering
+and fog checks cover bilinear weights, point sampling, supplied and generated
+mipmaps, trilinear selection, anisotropic sampler state, palette updates, fog
+table interpolation and mode changes at 1×, 2×, 3× and Native resolution. It requires a graphical macOS session, and is also
 run by the macOS release pipeline:
 
 ```sh

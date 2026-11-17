@@ -3,8 +3,8 @@
 #include <lib/mainthread.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <lib/renderer.h>
-#include <lib/glidetmu.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 
@@ -38,6 +38,7 @@ static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
 static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation;
 static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv;
 static PFNGLUNIFORM1IPROC glUniform1i;
+static PFNGLUNIFORM1FVPROC glUniform1fv;
 static PFNGLUNIFORM4FPROC glUniform4f;
 static PFNGLUNIFORM2FPROC glUniform2f;
 static PFNGLACTIVETEXTUREPROC glActiveTexture;
@@ -56,27 +57,20 @@ static PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC glRenderbufferStorageMultisample;
 static PFNGLBLITFRAMEBUFFERPROC glBlitFramebuffer;
 static PFNGLDRAWBUFFERSPROC glDrawBuffers;
 
-static const char g_glVertexShader[] = ""
+static const char g_glVertexShader[] =
 "#version 120\n"
 "attribute vec3 g_position;"
 "attribute vec4 g_color;"
 "attribute vec2 g_texCoord;"
-"attribute vec4 g_combine;"
-"attribute vec4 g_atlasInfo;"
-"attribute float g_paletteMode;"
+"attribute vec3 g_combine;"
 "varying vec3 v_texCoord;"
 "varying vec4 v_color;"
-"varying vec4 v_combine;"
-"varying vec4 v_atlasInfo;"
-"varying float v_paletteMode;"
+"varying vec2 v_combine;"
 "uniform mat4 u_transform;"
-"void main()"
-"{"
-"    v_texCoord = vec3(g_texCoord.st, g_combine.q);"
-"    v_combine = g_combine;"
+"void main() {"
+"    v_texCoord = vec3(g_texCoord, g_combine.z);"
+"    v_combine = g_combine.xy;"
 "    v_color = g_color;"
-"    v_atlasInfo = g_atlasInfo;"
-"    v_paletteMode = g_paletteMode;"
 "    gl_Position = u_transform * vec4(g_position, 1.0);"
 "}";
 
@@ -84,48 +78,17 @@ static const char g_glFragmentShader[] =
 "#version 120\n"
 "varying vec3 v_texCoord;"
 "varying vec4 v_color;"
-"varying vec4 v_combine;"
-"varying vec4 v_atlasInfo;"
-"varying float v_paletteMode;"
-
+"varying vec2 v_combine;"
 "uniform sampler2D u_texture;"
-"uniform sampler2D u_palette;"
-"uniform vec4 u_chromaKey;" // RGB in bytes, W enables comparison.
+"uniform vec4 u_chromaKey;"
 "uniform bool u_chromaTexture;"
-"uniform vec2 u_alphaTest;" // Glide comparison function and byte reference.
-""
-"vec4 getColor(vec2 coords)"
-"{"
-"    vec2 texCoords = (v_atlasInfo.pq + floor(clamp(coords, 0.0, v_atlasInfo.t-1)) + 0.5)/v_atlasInfo.s;"
-"    vec4 texel = texture2D(u_texture, texCoords);"
-"    if (v_paletteMode > 0.5) {"
-"        float index = floor(texel.r * 255.0 + 0.5);"
-"        vec3 rgb = texture2D(u_palette, vec2((index + 0.5)/256.0, 0.5)).rgb;"
-"        return vec4(rgb, v_paletteMode > 1.5 ? texel.g : 1.0);"
-"    }"
-"    return texel;"
-"}"
-"void main()"
-"{"
-"    vec2 wrapAxes = vec2(mod(floor(v_combine.p+0.5), 2.0), floor(v_combine.p/2.0));"
-"    vec2 texelPos = (v_texCoord.st/v_texCoord.p)*v_atlasInfo.t/(256.0);"
-"    vec2 tex1mod = mod(vec2(texelPos.x-0.25, texelPos.y-0.25), v_atlasInfo.t);"
-"    vec2 tex2mod = mod(vec2(texelPos.x+0.25, texelPos.y-0.25), v_atlasInfo.t);"
-"    vec2 tex3mod = mod(vec2(texelPos.x-0.25, texelPos.y+0.25), v_atlasInfo.t);"
-"    vec2 tex4mod = mod(vec2(texelPos.x+0.25, texelPos.y+0.25), v_atlasInfo.t);"
-"    vec2 tex1clamp = clamp(vec2(texelPos.x-0.25, texelPos.y-0.25), 0.0, v_atlasInfo.t);"
-"    vec2 tex2clamp = clamp(vec2(texelPos.x+0.25, texelPos.y-0.25), 0.0, v_atlasInfo.t);"
-"    vec2 tex3clamp = clamp(vec2(texelPos.x-0.25, texelPos.y+0.25), 0.0, v_atlasInfo.t);"
-"    vec2 tex4clamp = clamp(vec2(texelPos.x+0.25, texelPos.y+0.25), 0.0, v_atlasInfo.t);"
-"    vec2 tex1 = mix(tex1clamp, tex1mod, wrapAxes);"
-"    vec2 tex2 = mix(tex2clamp, tex2mod, wrapAxes);"
-"    vec2 tex3 = mix(tex3clamp, tex3mod, wrapAxes);"
-"    vec2 tex4 = mix(tex4clamp, tex4mod, wrapAxes);"
-"    vec4 c1 = mix(getColor(tex1), getColor(tex2), 0.5);"
-"    vec4 c2 = mix(getColor(tex3), getColor(tex4), 0.5);"
-"    vec4 textureColor = mix(c1, c2, 0.5);"
-// Chroma-key compares the color-combiner OTHER input before modulation.
-// Compare byte colors, independently of texture alpha and alpha blending.
+"uniform vec2 u_alphaTest;"
+"uniform vec4 u_fogMode;" // Base mode, MULT2, ADD2, unused.
+"uniform vec4 u_fogColor;"
+"uniform float u_fogTable[64];"
+"void main() {"
+"    vec4 textureColor = texture2D(u_texture, v_texCoord.st / max(v_texCoord.p, 1.0e-20) / 256.0);"
+// Chroma-key compares the filtered OTHER input before modulation and fog.
 "    vec3 otherColor = u_chromaTexture ? textureColor.rgb : vec3(0.0);"
 "    if (u_chromaKey.w > 0.5 && all(equal(floor(otherColor * 255.0 + 0.5), u_chromaKey.rgb))) discard;"
 "    vec4 color = vec4(mix(v_color.rgb, v_color.rgb * textureColor.rgb, v_combine.s),"
@@ -138,6 +101,21 @@ static const char g_glFragmentShader[] =
 "                (f == 3.0 && a <= r) || (f == 4.0 && a > r) ||"
 "                (f == 5.0 && a != r) || (f == 6.0 && a >= r) || f == 7.0;"
 "    if (!pass) discard;"
+// Table anchors are q = (8 - (i % 4)) / (8 * 2^(i / 4)).
+// Interpolate in reciprocal W, as on Voodoo, rather than fogging vertices.
+"    if (u_fogMode.x > 0.5) {"
+"        float fog = clamp(v_color.a, 0.0, 1.0);"
+"        if (u_fogMode.x > 1.5) {"
+"            float q = clamp(v_texCoord.p, 1.0 / 52428.8, 1.0);"
+"            float exponent = floor(-log2(q));"
+"            float index = clamp(4.0 * exponent + 8.0 * (1.0 - q * exp2(exponent)), 0.0, 63.0);"
+"            int lo = int(floor(index));"
+"            int hi = int(min(float(lo + 1), 63.0));"
+"            fog = mix(u_fogTable[lo], u_fogTable[hi], fract(index));"
+"        }"
+"        color.rgb = (1.0 - u_fogMode.y) * (1.0 - fog) * color.rgb"
+"                  + (1.0 - u_fogMode.z) * fog * u_fogColor.rgb;"
+"    }"
 "    gl_FragColor = color;"
 "}";
 
@@ -146,13 +124,10 @@ struct GlVertex
     float       x, y, z;
     x86::reg32  color;
     float       u, v;
-    float       colorCombine, alphaCombine, texWrap, u2;
-    float       atlasSize, width, offX, offY;
-    float       paletteMode;
+    float       colorCombine, alphaCombine, oow;
 };
 
 static const x86::reg32 s_maxVertexCount = 32000;
-static const x86::reg32 s_atlasSize = 2048;
 
 GlideRenderer::GlideRenderer(Renderer* renderer)
     :   m_renderer(renderer)
@@ -164,8 +139,6 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     ,   m_blendFactors{{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO}}
 {
     m_clipRectangle = {{0, 0, int(m_renderer->m_width), int(m_renderer->m_height)}};
-    m_tmus[0] = new GlideTMU(s_atlasSize);
-    //m_tmus[1] = new GlideTMU(s_atlasSize);
     onMainThread([&] {
     m_renderer->setCurrent();
     SDL_Log("Initializing native Glide-to-OpenGL renderer");
@@ -213,6 +186,8 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glGetUniformLocation);
     glUniformMatrix4fv = (PFNGLUNIFORMMATRIX4FVPROC)SDL_GL_GetProcAddress("glUniformMatrix4fv");
     NFS2_ASSERT(glUniformMatrix4fv);
+    glUniform1fv = (PFNGLUNIFORM1FVPROC)SDL_GL_GetProcAddress("glUniform1fv");
+    NFS2_ASSERT(glUniform1fv);
     glUniform1i = (PFNGLUNIFORM1IPROC)SDL_GL_GetProcAddress("glUniform1i");
     NFS2_ASSERT(glUniform1i);
     glUniform4f = (PFNGLUNIFORM4FPROC)SDL_GL_GetProcAddress("glUniform4f");
@@ -253,22 +228,13 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
         glBlitFramebuffer = (PFNGLBLITFRAMEBUFFERPROC)SDL_GL_GetProcAddress("glBlitFramebufferEXT");
 
     compileShaders();
-    glGenTextures(1, &m_paletteTexture);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, m_palette.data());
+    if (SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
+        GLfloat supported = 1;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &supported);
+        m_maxAnisotropy = std::min(8.f, supported);
+    }
+    SDL_Log("Glide texture filtering: trilinear mipmaps, up to %.0fx anisotropy", m_maxAnisotropy);
     glActiveTexture(GL_TEXTURE0);
-    glGenTextures(1, &m_atlas);
-    glBindTexture(GL_TEXTURE_2D, m_atlas);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, s_atlasSize, s_atlasSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     m_frontTexture = m_renderer->m_texture;
     glGenTextures(1, &m_backTexture);
     glBindTexture(GL_TEXTURE_2D, m_backTexture);
@@ -332,7 +298,6 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 GlideRenderer::~GlideRenderer()
 {
     delete[] m_vertices;
-    delete m_tmus[0];
     onMainThread([&] {
         m_renderer->setCurrent();
         glDeleteFramebuffers(1, &m_framebuffer);
@@ -340,9 +305,8 @@ GlideRenderer::~GlideRenderer()
         glDeleteRenderbuffers(2, m_colorBuffers.data());
         glDeleteRenderbuffers(1, &m_depthBuffer);
         glDeleteBuffers(1, &m_vertexBuffer);
-        glDeleteTextures(1, &m_atlas);
+        for (const auto& entry : m_textures) glDeleteTextures(1, &entry.second.id);
         glDeleteTextures(1, &m_backTexture);
-        glDeleteTextures(1, &m_paletteTexture);
         m_renderer->clearCurrent();
     });
 }
@@ -416,14 +380,14 @@ void GlideRenderer::compileShaders()
     m_attributes[1] = glGetAttribLocation(m_shaderProgram, "g_color");
     m_attributes[2] = glGetAttribLocation(m_shaderProgram, "g_texCoord");
     m_attributes[3] = glGetAttribLocation(m_shaderProgram, "g_combine");
-    m_attributes[4] = glGetAttribLocation(m_shaderProgram, "g_atlasInfo");
-    m_attributes[5] = glGetAttribLocation(m_shaderProgram, "g_paletteMode");
     glUseProgram(m_shaderProgram);
     m_chromaKeyUniform = glGetUniformLocation(m_shaderProgram, "u_chromaKey");
     m_chromaTextureUniform = glGetUniformLocation(m_shaderProgram, "u_chromaTexture");
     m_alphaTestUniform = glGetUniformLocation(m_shaderProgram, "u_alphaTest");
     glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
-    glUniform1i(glGetUniformLocation(m_shaderProgram, "u_palette"), 1);
+    m_fogModeUniform = glGetUniformLocation(m_shaderProgram, "u_fogMode");
+    m_fogColorUniform = glGetUniformLocation(m_shaderProgram, "u_fogColor");
+    m_fogTableUniform = glGetUniformLocation(m_shaderProgram, "u_fogTable[0]");
     glUseProgram(0);
     m_transform = glGetUniformLocation(m_shaderProgram, "u_transform");
     //glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
@@ -490,6 +454,15 @@ void GlideRenderer::flush()
     dcall.alphaTestFunction = m_alphaTestFunction;
     dcall.alphaTestReference = m_alphaTestReference;
     dcall.blendFactors = m_blendFactors;
+    dcall.texture = m_textureAddress;
+    dcall.textureWrap = m_textureWrap;
+    dcall.minFilter = m_minFilter;
+    dcall.magFilter = m_magFilter;
+    dcall.mipmapMode = m_mipmapMode;
+    dcall.lodBlend = m_lodBlend;
+    dcall.fogMode = m_fogMode;
+    dcall.fogColor = m_fogColor;
+    dcall.fogTable = m_fogTable;
     dcall.lastTriangle = m_vertexCount;
     m_drawCalls.push_back(dcall);
 }
@@ -583,10 +556,7 @@ void GlideRenderer::submitPending()
         float matrix[16];
         glGetFloatv(GL_PROJECTION_MATRIX, matrix);
         glUniformMatrix4fv(m_transform, 1, GL_FALSE, matrix);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, m_atlas);
         glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
         glBufferData(GL_ARRAY_BUFFER, sizeof(GlVertex)*m_vertexCount, m_vertices, GL_STREAM_DRAW);
         glVertexAttribPointer(m_attributes[0], 3, GL_FLOAT, GL_FALSE, sizeof(GlVertex), 0);
@@ -595,12 +565,8 @@ void GlideRenderer::submitPending()
         glEnableVertexAttribArray(m_attributes[1]);
         glVertexAttribPointer(m_attributes[2], 2, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*4));
         glEnableVertexAttribArray(m_attributes[2]);
-        glVertexAttribPointer(m_attributes[3], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*6));
+        glVertexAttribPointer(m_attributes[3], 3, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*6));
         glEnableVertexAttribArray(m_attributes[3]);
-        glVertexAttribPointer(m_attributes[4], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*10));
-        glEnableVertexAttribArray(m_attributes[4]);
-        glVertexAttribPointer(m_attributes[5], 1, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*14));
-        glEnableVertexAttribArray(m_attributes[5]);
         x86::reg32 first = 0;
         for (std::vector<DrawCall>::const_iterator it = m_drawCalls.begin(); it != m_drawCalls.end(); ++it)
         {
@@ -619,6 +585,27 @@ void GlideRenderer::submitPending()
                         (it->chromaKey >> 8) & 255, it->chromaKey & 255, it->chromaKeyEnabled ? 1.f : 0.f);
             glUniform1i(m_chromaTextureUniform, it->colorOtherTexture);
             glUniform2f(m_alphaTestUniform, float(it->alphaTestFunction), float(it->alphaTestReference));
+            const auto texture = m_textures.find(it->texture);
+            if (texture != m_textures.end() && texture->second.paletteRevision != m_paletteRevision &&
+                (texture->second.format == TF_PALETTE_8 || texture->second.format == TF_ALPHA_PALETTE_88))
+                uploadTexture(texture->second);
+            glBindTexture(GL_TEXTURE_2D, texture == m_textures.end() ? 0 : texture->second.id);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (it->textureWrap & 1) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (it->textureWrap & 2) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+            // Blend mip levels for bilinear draws to avoid visible LOD transitions.
+            const GLint minFilter = it->mipmapMode ? (it->minFilter ? GL_LINEAR_MIPMAP_LINEAR :
+                (it->lodBlend ? GL_NEAREST_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_NEAREST)) :
+                (it->minFilter ? GL_LINEAR : GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, it->magFilter ? GL_LINEAR : GL_NEAREST);
+            if (m_maxAnisotropy > 1)
+                glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+                    it->mipmapMode && it->minFilter ? m_maxAnisotropy : 1.f);
+            glUniform4f(m_fogModeUniform, float(it->fogMode & 3), (it->fogMode & 0x100) ? 1.f : 0.f,
+                        (it->fogMode & 0x200) ? 1.f : 0.f, 0.f);
+            glUniform4f(m_fogColorUniform, float((it->fogColor >> 16) & 255)/255.f,
+                        float((it->fogColor >> 8) & 255)/255.f, float(it->fogColor & 255)/255.f, 0.f);
+            glUniform1fv(m_fogTableUniform, 64, it->fogTable.data());
             glDrawArrays(GL_TRIANGLES, first, it->lastTriangle-first);
             first = it->lastTriangle;
         }
@@ -673,17 +660,19 @@ void GlideRenderer::swap()
 
 x86::reg32 GlideRenderer::textureMemStart(x86::reg32 tmu)
 {
-    return m_tmus[tmu]->textureMemStart() + sizeof(GlTextureSlot*);
+    NFS2_ASSERT(tmu == 0);
+    return sizeof(void*);
 }
 
 x86::reg32 GlideRenderer::textureMemEnd(x86::reg32 tmu)
 {
-    return m_tmus[tmu]->textureMemEnd();
+    NFS2_ASSERT(tmu == 0);
+    return 4096*1024;
 }
 
 x86::reg32 GlideRenderer::getTextureMemSize(x86::reg32 /*largeMipmapSize*/, x86::reg32 /*smallMipmapSize*/, TextureFormat /*format*/)
 {
-    return sizeof(GlTextureSlot*);
+    return sizeof(void*);
 }
 
 void GlideRenderer::setDepthMode(x86::reg32 mode)
@@ -784,14 +773,45 @@ void GlideRenderer::setAlphaTestReference(x86::reg8 reference)
     }
 }
 
-void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
+void GlideRenderer::setFogColor(x86::reg32 rgb)
+{
+    rgb &= 0xffffff;
+    if (m_fogColor != rgb) { flush(); m_fogColor = rgb; }
+}
+
+void GlideRenderer::setFogMode(x86::reg32 mode)
+{
+    NFS2_ASSERT((mode & ~0x303u) == 0 && (mode & 3) != 3);
+    if (m_fogMode != mode) { flush(); m_fogMode = mode; }
+}
+
+void GlideRenderer::setFogTable(const x86::reg8* table)
+{
+    std::array<float, 64> values;
+    for (unsigned i = 0; i < values.size(); ++i) values[i] = float(table[i])/255.f;
+    if (values != m_fogTable) { flush(); m_fogTable = values; }
+}
+
+void GlideRenderer::setTextureFilter(x86::reg32 tmu, bool minBilinear, bool magBilinear)
 {
     NFS2_ASSERT(tmu == 0);
-    GlTextureSlot** info = m_tmus[tmu]->getTextureInfo(address);
-    m_textureOffsetW = 256 >> (*info)->lod;
-    m_textureOffsetX = (*info)->x;
-    m_textureOffsetY = (*info)->y;
-    m_texturePaletteMode = float((*info)->paletteMode);
+    if (m_minFilter != minBilinear || m_magFilter != magBilinear) {
+        flush(); m_minFilter = minBilinear; m_magFilter = magBilinear;
+    }
+}
+
+void GlideRenderer::setMipmapMode(x86::reg32 tmu, x86::reg32 mode, bool lodBlend)
+{
+    NFS2_ASSERT(tmu == 0 && mode <= 2);
+    if (m_mipmapMode != mode || m_lodBlend != lodBlend) {
+        flush(); m_mipmapMode = mode; m_lodBlend = lodBlend;
+    }
+}
+
+void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
+{
+    NFS2_ASSERT(tmu == 0 && m_textures.count(address));
+    if (address != m_textureAddress) { flush(); m_textureAddress = address; }
 }
 
 void GlideRenderer::setPalette(const x86::reg32* colors)
@@ -800,17 +820,49 @@ void GlideRenderer::setPalette(const x86::reg32* colors)
     if (!SDL_IsMainThread()) return onMainThread([&] { setPalette(colors); });
 #endif
     if (std::equal(m_palette.begin(), m_palette.end(), colors)) return;
-    // Palette changes affect existing index textures, but not already queued draws.
     submitPending();
     std::copy(colors, colors + 256, m_palette.begin());
-    std::array<x86::reg32, 256> rgba;
-    for (unsigned i=0; i<256; ++i) rgba[i] = (colors[i] << 8) | 0xff;
-    m_renderer->setCurrent();
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, m_paletteTexture);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, rgba.data());
+    // Resolve only textures actually drawn with this palette. Rebuilding every
+    // cached car texture on each palette switch would multiply upload traffic.
+    ++m_paletteRevision;
+}
+
+void GlideRenderer::uploadTexture(Texture& texture)
+{
+    texture.paletteRevision = m_paletteRevision;
     glActiveTexture(GL_TEXTURE0);
-    m_renderer->clearCurrent();
+    glBindTexture(GL_TEXTURE_2D, texture.id);
+    unsigned width = texture.width;
+    std::vector<x86::reg32> rgba;
+    for (unsigned level = 0;; ++level) {
+        if (level < texture.levels.size()) {
+            rgba = texture.levels[level];
+            if (texture.format == TF_PALETTE_8 || texture.format == TF_ALPHA_PALETTE_88) {
+                for (auto& pixel : rgba) {
+                    const unsigned alpha = texture.format == TF_ALPHA_PALETTE_88 ? (pixel >> 16) & 255 : 255;
+                    pixel = (m_palette[pixel >> 24] << 8) | alpha;
+                }
+            }
+        } else {
+            // Complete a partial chain using resolved RGBA, including palette alpha.
+            std::vector<x86::reg32> smaller(width*width);
+            for (unsigned y = 0; y < width; ++y) for (unsigned x = 0; x < width; ++x) {
+                x86::reg32 pixel = 0;
+                for (unsigned channel = 0; channel < 32; channel += 8) {
+                    unsigned sum = 0;
+                    for (unsigned dy = 0; dy < 2; ++dy) for (unsigned dx = 0; dx < 2; ++dx)
+                        sum += (rgba[(y*2+dy)*(width*2)+x*2+dx] >> channel) & 255;
+                    pixel |= ((sum+2)/4) << channel;
+                }
+                smaller[y*width+x] = pixel;
+            }
+            rgba = std::move(smaller);
+        }
+        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, width, width, 0,
+                     GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, rgba.data());
+        if (width == 1) break;
+        width >>= 1;
+    }
 }
 
 void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
@@ -819,88 +871,42 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
 #ifdef __APPLE__
     if (!SDL_IsMainThread()) return onMainThread([&] { setTextureData(tmu, address, data, largeMipmap, smallMipmap, format); });
 #endif
-    NFS2_ASSERT(tmu == 0);
-    x86::reg32 largeMipmapSize = 256 >> largeMipmap;
-    x86::reg32 smallMipmapSize = 256 >> smallMipmap;
-
-    // Preserve draw/upload order before reusing any atlas region. Earlier
-    // triangles must sample the old pixels, even when no frame has swapped yet.
+    NFS2_ASSERT(tmu == 0 && largeMipmap <= smallMipmap && smallMipmap <= 8);
+    // Uploads can replace a bound texture before swap; drain earlier draws first.
     submitPending();
     m_renderer->setCurrent();
-    glBindTexture(GL_TEXTURE_2D, m_atlas);
-    GlTextureSlot** info = m_tmus[tmu]->getTextureInfo(address);
-    if (*info)
-    {
-        m_tmus[tmu]->returnTextureSlot(*info);
-    }
-    *info = m_tmus[tmu]->reserveTextureSlot(largeMipmap);
-    (*info)->paletteMode = format == TF_PALETTE_8 ? 1 : (format == TF_ALPHA_PALETTE_88 ? 2 : 0);
-
-    x86::reg32 x = (*info)->x;
-    x86::reg32 y = (*info)->y;
-    x86::reg32* textureData = reinterpret_cast<x86::reg32*>(malloc(largeMipmapSize*largeMipmapSize*4));
-    x86::reg32 lod = 0;
-    for (; largeMipmapSize >= smallMipmapSize; ++lod, largeMipmapSize >>= 1)
-    {
-        const x86::reg16* pixelData = reinterpret_cast<const x86::reg16*>(data);
-        for (x86::reg32 i = 0; i < largeMipmapSize*largeMipmapSize; ++i)
-        {
-            textureData[i] = 0;
-            switch(format)
-            {
-            case TF_PALETTE_8:
-                textureData[i] = (x86::reg32(reinterpret_cast<const x86::reg8*>(data)[i]) << 24) | 0x00ff00ff;
-                break;
-            case TF_ALPHA_PALETTE_88:
-                textureData[i] = ((pixelData[i] & 255u) << 24) | ((pixelData[i] >> 8) << 16) | 0xff;
-                break;
-            case TF_RGBA_8888:
-                textureData[i] = reinterpret_cast<const x86::reg32*>(data)[i];
-                break;
+    auto& texture = m_textures[address];
+    if (!texture.id) glGenTextures(1, &texture.id);
+    texture.width = 256 >> largeMipmap;
+    texture.format = format;
+    texture.levels.clear();
+    const auto* bytes = static_cast<const x86::reg8*>(data);
+    const unsigned bytesPerPixel = format == TF_PALETTE_8 ? 1 : (format == TF_RGBA_8888 ? 4 : 2);
+    for (unsigned lod = largeMipmap; lod <= smallMipmap; ++lod) {
+        const unsigned width = 256 >> lod;
+        std::vector<x86::reg32> pixels(width*width);
+        for (unsigned i = 0; i < pixels.size(); ++i) {
+            unsigned value = 0;
+            std::memcpy(&value, bytes+i*bytesPerPixel, bytesPerPixel);
+            unsigned r=0, g=0, b=0, a=255;
+            switch (format) {
+            case TF_PALETTE_8: r=value; break;
+            case TF_ALPHA_PALETTE_88: r=value&255; g=value>>8; break;
+            case TF_RGBA_8888: pixels[i]=value; continue;
             case TF_RGB_565:
-                textureData[i] = (((pixelData[i] >> 11) * 255 / 31) << 24)
-                               | ((((pixelData[i] >> 5) & 63) * 255 / 63) << 16)
-                               | (((pixelData[i] & 31) * 255 / 31) << 8)
-                               | 0xff;
-                break;
+                r=(value>>11)*255/31; g=((value>>5)&63)*255/63; b=(value&31)*255/31; break;
             case TF_ARGB_1555:
-                textureData[i] = (((pixelData[i] & 0x7c00) >> 10) * 0xff / 0x1f) << 24
-                               | (((pixelData[i] & 0x03e0) >> 5) * 0xff / 0x1f)  << 16
-                               | (((pixelData[i] & 0x001f) >> 0) * 0xff / 0x1f)  << 8
-                               | ((pixelData[i] & 0x8000) ? 0xff : 0x00);
-                break;
+                r=((value>>10)&31)*255/31; g=((value>>5)&31)*255/31; b=(value&31)*255/31;
+                a=(value&0x8000)?255:0; break;
             case TF_ARGB_4444:
-                {
-                    x86::reg8 r = pixelData[i] >> 8  & 0xf;
-                    x86::reg8 g = pixelData[i] >> 4  & 0xf;
-                    x86::reg8 b = pixelData[i]       & 0xf;
-                    x86::reg8 a = pixelData[i] >> 12 & 0xf;
-                    textureData[i] = r << 28
-                                   | r << 24
-                                   | g << 20
-                                   | g << 16
-                                   | b << 12
-                                   | b << 8
-                                   | a << 4
-                                   | a;
-                    break;
-                    }
-            default:
-                NFS2_ASSERT(false);
+                r=((value>>8)&15)*17; g=((value>>4)&15)*17; b=(value&15)*17; a=(value>>12)*17; break;
             }
+            pixels[i]=(r<<24)|(g<<16)|(b<<8)|a;
         }
-        glTexSubImage2D(GL_TEXTURE_2D, lod, x, y, largeMipmapSize, largeMipmapSize, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, textureData);
-        data = pixelData + largeMipmapSize * largeMipmapSize;
-        break;
+        texture.levels.push_back(std::move(pixels));
+        bytes += width*width*bytesPerPixel;
     }
-    for (x86::reg32 mmSize = largeMipmapSize; mmSize >= 1; ++lod, mmSize >>= 1)
-    {
-        /* TODO */
-        //glTexSubImage2D(GL_TEXTURE_2D, lod, 0, 0, mmSize, mmSize, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, textureData);
-    }
-    static unsigned textureDiagnostics = 0;
-    if (textureDiagnostics++ < 3) SDL_Log("Glide texture: first RGBA=%08x, width=%u, attributes=%d,%d,%d,%d,%d", textureData[0], largeMipmapSize,m_attributes[0],m_attributes[1],m_attributes[2],m_attributes[3],m_attributes[4]);
-    free(textureData);
+    uploadTexture(texture);
     m_renderer->clearCurrent();
 }
 
@@ -912,17 +918,18 @@ static float screenCoordinate(float coordinate)
     return coordinate > bias - 65536.f && coordinate < bias + 65536.f ? coordinate - bias : coordinate;
 }
 
-// Capture both clamp axes in each vertex so queued batches retain their state.
+// Preserve both clamp axes with the queued draw state.
 void GlideRenderer::setTextureClamp(x86::reg32 tmu, bool clampS, bool clampT)
 {
     NFS2_ASSERT(tmu == 0);
-    m_textureWrap = (clampS ? 0u : 1u) | (clampT ? 0u : 2u);
+    const unsigned wrap = (clampS ? 0u : 1u) | (clampT ? 0u : 2u);
+    if (wrap != m_textureWrap) { flush(); m_textureWrap = wrap; }
 }
 
 void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c)
 {
     static unsigned vertexDiagnostics = 0;
-    if (vertexDiagnostics++ < 4) SDL_Log("Glide triangle: pos=(%f,%f,%f) rgba=(%f,%f,%f,%f) oow=%f tex=(%f,%f) combine=(%f,%f) atlas=%u,%u,%u", a->x,a->y,a->ooz,a->r,a->g,a->b,a->a,a->oow,a->tmuvtx[0].sow,a->tmuvtx[0].tow,m_colorFactor,m_alphaFactor,m_textureOffsetX,m_textureOffsetY,m_textureOffsetW);
+    if (vertexDiagnostics++ < 4) SDL_Log("Glide triangle: pos=(%f,%f,%f) rgba=(%f,%f,%f,%f) oow=%f tex=(%f,%f) combine=(%f,%f) texture=%u", a->x,a->y,a->ooz,a->r,a->g,a->b,a->a,a->oow,a->tmuvtx[0].sow,a->tmuvtx[0].tow,m_colorFactor,m_alphaFactor,m_textureAddress);
     const float centerX=(screenCoordinate(a->x)+screenCoordinate(b->x)+screenCoordinate(c->x))/3.f;
     const float centerY=(screenCoordinate(a->y)+screenCoordinate(b->y)+screenCoordinate(c->y))/3.f;
     const float maxY=std::max({screenCoordinate(a->y),screenCoordinate(b->y),screenCoordinate(c->y)});
@@ -952,13 +959,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].v = a->tmuvtx[0].tow;
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
-    m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
-    m_vertices[m_vertexCount].u2 = a->oow;
-    m_vertices[m_vertexCount].width = float(m_textureOffsetW);
-    m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
-    m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
-    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
+    m_vertices[m_vertexCount].oow = a->oow;
     m_vertexCount++;
 
     m_vertices[m_vertexCount].x = screenX(b);
@@ -972,13 +973,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].v = b->tmuvtx[0].tow;
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
-    m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
-    m_vertices[m_vertexCount].u2 = b->oow;
-    m_vertices[m_vertexCount].width = float(m_textureOffsetW);
-    m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
-    m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
-    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
+    m_vertices[m_vertexCount].oow = b->oow;
     m_vertexCount++;
 
     m_vertices[m_vertexCount].x = screenX(c);
@@ -992,13 +987,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].v = c->tmuvtx[0].tow;
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
-    m_vertices[m_vertexCount].texWrap = float(m_textureWrap);
-    m_vertices[m_vertexCount].u2 = c->oow;
-    m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].width = float(m_textureOffsetW);
-    m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
-    m_vertices[m_vertexCount].offY = float(m_textureOffsetY);
-    m_vertices[m_vertexCount].paletteMode = m_texturePaletteMode;
+    m_vertices[m_vertexCount].oow = c->oow;
     m_vertexCount++;
 
     NFS2_ASSERT(m_vertexCount < s_maxVertexCount);

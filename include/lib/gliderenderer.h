@@ -3,13 +3,14 @@
 
 #include <lib/winapp.h>
 #include <array>
+#include <cstdint>
+#include <unordered_map>
 #include <winapi/types.h>
 
 namespace win32
 {
 
 class Renderer;
-class GlideTMU;
 
 enum TextureFormat
 {
@@ -61,6 +62,14 @@ struct DrawCall
     x86::reg32 alphaTestFunction;
     x86::reg8 alphaTestReference;
     std::array<unsigned int, 4> blendFactors;
+    unsigned texture;
+    unsigned textureWrap;
+    bool minFilter, magFilter;
+    unsigned mipmapMode;
+    bool lodBlend;
+    unsigned fogMode;
+    x86::reg32 fogColor;
+    std::array<float, 64> fogTable;
 };
 
 class GlideRenderer: public GenericResource
@@ -89,6 +98,11 @@ public:
     void setColorOtherTexture(bool texture);
     void setAlphaTestFunction(x86::reg32 function);
     void setAlphaTestReference(x86::reg8 reference);
+    void setFogColor(x86::reg32 rgb);
+    void setFogMode(x86::reg32 mode);
+    void setFogTable(const x86::reg8* table);
+    void setTextureFilter(x86::reg32 tmu, bool minBilinear, bool magBilinear);
+    void setMipmapMode(x86::reg32 tmu, x86::reg32 mode, bool lodBlend);
     void setTextureClamp(x86::reg32 tmu, bool clampS, bool clampT);
     void setTexture(x86::reg32 tmu, x86::reg32 address);
     void setPalette(const x86::reg32* colors);
@@ -97,6 +111,15 @@ public:
     void drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c);
 
 private:
+    struct Texture {
+        unsigned id = 0;
+        unsigned width = 0;
+        std::uint64_t paletteRevision = 0;
+        TextureFormat format = TF_RGBA_8888;
+        // Packed source levels retain palette indices; never average indices.
+        std::vector<std::vector<x86::reg32>> levels;
+    };
+    void uploadTexture(Texture& texture);
     void setScissor(int x, int y, int width, int height);
     void bindRenderTarget(unsigned buffer);
     void resolveTarget(unsigned buffer);
@@ -117,24 +140,28 @@ private:
     std::vector<DrawCall>   m_drawCalls;
     unsigned int            m_vertexBuffer;
     unsigned int            m_shaderProgram;
-    unsigned int            m_atlas;
     unsigned int            m_frontTexture;
     unsigned int            m_backTexture;
     x86::reg32              m_renderBuffer = 1;
     std::array<int, 4>      m_clipRectangle;
-    unsigned int            m_paletteTexture;
+    std::unordered_map<x86::reg32, Texture> m_textures;
+    x86::reg32              m_textureAddress = 0;
     std::array<x86::reg32, 256> m_palette{};
-    float                   m_texturePaletteMode = 0;
+    std::uint64_t                m_paletteRevision = 1;
     unsigned                m_textureWrap = 3; // S and T default to wrap.
-    int                     m_attributes[6];
+    bool                    m_minFilter = true, m_magFilter = true;
+    unsigned                m_mipmapMode = 0;
+    bool                    m_lodBlend = false;
+    float                   m_maxAnisotropy = 1;
+    unsigned                m_fogMode = 0;
+    x86::reg32              m_fogColor = 0;
+    std::array<float, 64>    m_fogTable{};
+    int                     m_fogModeUniform, m_fogColorUniform, m_fogTableUniform;
+    int                     m_attributes[4];
     int                     m_transform;
     int                     m_chromaKeyUniform;
     int                     m_chromaTextureUniform;
     int                     m_alphaTestUniform;
-    //int                     m_textureBind;
-    x86::reg32              m_textureOffsetX;
-    x86::reg32              m_textureOffsetY;
-    x86::reg32              m_textureOffsetW;
     float                   m_colorFactor;
     float                   m_alphaFactor;
     x86::reg32              m_depthMode = 0;
@@ -147,7 +174,6 @@ private:
     x86::reg32              m_alphaTestFunction = 7; // GR_CMP_ALWAYS.
     x86::reg8               m_alphaTestReference = 0;
     std::array<unsigned int, 4> m_blendFactors;
-    GlideTMU*               m_tmus[2];
 };
 
 }

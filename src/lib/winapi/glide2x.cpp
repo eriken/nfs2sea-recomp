@@ -700,11 +700,9 @@ static void grTexFilterMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(tmu);
-    NFS2_USE(minfilter_mode);
-    NFS2_USE(magfilter_mode);
-    NFS2_ASSERT(minfilter_mode == GR_TEXTUREFILTER_BILINEAR);
-    NFS2_ASSERT(magfilter_mode == GR_TEXTUREFILTER_BILINEAR);
+    NFS2_ASSERT(minfilter_mode <= GR_TEXTUREFILTER_BILINEAR && magfilter_mode <= GR_TEXTUREFILTER_BILINEAR);
+    s_glideRenderer->setTextureFilter(tmu, minfilter_mode == GR_TEXTUREFILTER_BILINEAR,
+                                    magfilter_mode == GR_TEXTUREFILTER_BILINEAR);
 }
 
 static void grDitherMode(WinApplication* app, x86::CPU& cpu, GrDitherMode_t mode)
@@ -757,16 +755,17 @@ static void grFogColorValue(WinApplication* app, x86::CPU& cpu, GrColor_t fogcol
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(fogcolor);
-    //NFS2_ASSERT(false);
+    if (s_colorFormat >= 2) fogcolor >>= 8;
+    if (s_colorFormat & 1)
+        fogcolor = ((fogcolor & 255) << 16) | (fogcolor & 0xff00) | ((fogcolor >> 16) & 255);
+    s_glideRenderer->setFogColor(fogcolor);
 }
 
 static void grFogMode(WinApplication* app, x86::CPU& cpu, GrFogMode_t mode)
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(mode);
-    //NFS2_ASSERT(false);
+    s_glideRenderer->setFogMode(mode);
 }
 
 // Glide 2.4 reference: exponential fog, normalized to 255 at entry 63.
@@ -786,8 +785,7 @@ static void grFogTable(WinApplication* app, x86::CPU& cpu, const GrFog_t ft[GR_F
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(ft);
-    //NFS2_ASSERT(false);
+    s_glideRenderer->setFogTable(ft);
 }
 
 static x86::reg32 grLfbLock(WinApplication* app, x86::CPU& cpu, GrLock_t type, GrBuffer_t buffer,
@@ -930,11 +928,7 @@ static void grTexMipMapMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, 
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(tmu);
-    NFS2_USE(mode);
-    NFS2_USE(lodBlend);
-    NFS2_ASSERT(tmu == 0);
-    //NFS2_ASSERT(false);
+    s_glideRenderer->setMipmapMode(tmu, mode, lodBlend != 0);
 }
 
 static void grTexCombine(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu,
@@ -1001,8 +995,12 @@ static void grTexDownloadMipMap(WinApplication* app, x86::CPU& cpu, GrChipID_t t
         }
         const auto* bytes = &app->getMemory<const x86::reg8>(info->data);
         const auto* words = reinterpret_cast<const x86::reg16*>(bytes);
-        const unsigned width = 256u >> info->largeLod;
-        std::vector<x86::reg32> rgba(width * width);
+        size_t texels = 0;
+        for (unsigned lod = info->largeLod; lod <= info->smallLod; ++lod) {
+            const unsigned width = 256u >> lod;
+            texels += width*width;
+        }
+        std::vector<x86::reg32> rgba(texels);
         for (size_t i=0; i<rgba.size(); ++i) {
             unsigned r=255,g=255,b=255,a=255;
             const unsigned value = format < 8 ? bytes[i] : words[i];

@@ -1,3 +1,11 @@
+## Changes in 0.3.21
+
+- Use hardware bilinear texture filtering and retain the supplied texture mipmaps.
+- Smooth mip transitions with trilinear filtering and use up to 8× anisotropic filtering on supported drivers.
+- Keep texture edges isolated, honour clamp/wrap and point sampling, and preserve palette and upload ordering.
+- Restore table-based and iterated-alpha Glide fog, including colour changes and multipass modifiers.
+- Add GPU filtering and fog regressions at Original, Enhance, Enhance 2x and Native resolutions.
+
 ## Changes in 0.3.20
 
 - Make the in-game brightness setting affect menus and races in every Video mode.
