@@ -95,7 +95,8 @@ The first launch builds the private game component locally and may take a few mi
 The app offers Apple's build-tool installer if those tools are missing. Homebrew is not needed.
 
 No game assets, original executables, or generated game code are in this download.
-Prepared files and saves remain in ~/Library/Application Support/NFS2SEA.
+Imported game assets live in ~/Games/NFS2SEA.
+Saves and in-game settings remain in ~/Library/Application Support/NFS2SEA.
 Keep your disc image available when choosing a new disc. Later launches reuse the cached installation.
 Only the documented September 1997 SE revision is currently supported.
 

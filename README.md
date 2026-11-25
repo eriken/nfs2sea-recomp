@@ -47,7 +47,9 @@ your selected render resolution and brightness, including widescreen races.
 
 ## Saves and progress
 
-Game files and saves live in `~/Library/Application Support/NFS2SEA`.
+Imported game assets live in `~/Games/NFS2SEA`.
+Saves and in-game settings stay in `~/Library/Application Support/NFS2SEA`.
+The launcher moves assets from an existing installation the next time you launch it.
 Your offline race setup, Tournament standings and Knockout progress are remembered
 between sessions. Each race mode keeps its own progress; an interrupted race
 starts again from the beginning.

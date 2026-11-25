@@ -4,11 +4,13 @@ import sys
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
 import io
 import plistlib
+from tools.prepare_game_data import prepare as prepare_disc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'launcher'))
 
@@ -48,6 +50,7 @@ class LauncherCacheTests(unittest.TestCase):
             resources.mkdir()
             release = resources / 'release.json'
             installations = root / 'Installations'
+            assets_root = root / 'Games' / 'NFS2SEA'
 
             def make_build(build_id):
                 directory = installations / (iso_hash + '-' + build_id[:12])
@@ -68,26 +71,83 @@ class LauncherCacheTests(unittest.TestCase):
                 marker.write_text('fixture')
                 save = old_data / 'save.dat'
                 save.write_text(directory.name)
+                art = old_data / 'FEDATA/PC/ART'
+                art.mkdir(parents=True)
+                (art / 'art.dat').write_text('disc artwork')
+                config = old_data / 'FEDATA/PC/CONFIG'
+                config.mkdir()
+                (config / 'config.dat').write_text(directory.name)
                 os.utime(marker, (1, 1))
                 os.utime(save, (modified, modified))
+                os.utime(art / 'art.dat', (1, 1))
+                os.utime(config / 'config.dat', (1, 1))
             unrelated = installations / 'different-disc-third' / 'GameData'
             unrelated.mkdir(parents=True)
             (unrelated / 'install.win').write_text('different disc fixture')
 
             release.write_text(json.dumps({'build_id': 'second'}))
             with mock.patch.object(backend.subprocess, 'check_output') as mount:
-                build, data = backend.prepare_iso(iso, resources, root, io.StringIO())
+                build, data = backend.prepare_iso(iso, resources, root, io.StringIO(), assets_root=assets_root)
                 self.assertEqual(build, second)
                 self.assertEqual(data, installations / iso_hash / 'GameData')
                 self.assertEqual((data / 'save.dat').read_text(), first.name)
+                assets = assets_root / iso_hash / 'GameData'
+                self.assertEqual((data / 'FEDATA/PC/ART').resolve(), (assets / 'FEDATA/PC/ART').resolve())
+                self.assertEqual((assets / 'FEDATA/PC/ART/art.dat').read_text(), 'disc artwork')
+                self.assertEqual((data / 'FEDATA/PC/CONFIG/config.dat').read_text(), first.name)
+                self.assertFalse((assets / 'FEDATA/PC/CONFIG').exists())
+                self.assertFalse((assets / 'save.dat').exists())
                 (data / 'save.dat').write_text('progress after migration')
 
                 release.write_text(json.dumps({'build_id': 'first'}))
-                self.assertEqual(backend.prepare_iso(iso, resources, root, io.StringIO()), (first, data))
+                self.assertEqual(backend.prepare_iso(iso, resources, root, io.StringIO(), assets_root=assets_root),
+                                 (first, data))
                 self.assertEqual((data / 'save.dat').read_text(), 'progress after migration')
                 self.assertEqual((first / 'GameData/save.dat').read_text(), first.name)
                 self.assertEqual((second / 'GameData/save.dat').read_text(), second.name)
                 mount.assert_not_called()
+
+    def test_import_and_reimport_keep_settings_and_saves_in_application_support(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            iso = root / 'disc.iso'
+            iso.write_bytes(b'disc fixture')
+            disc = root / 'disc'
+            tracks = disc / 'GAMEDATA/TRACKS'
+            tracks.mkdir(parents=True)
+            (tracks / 'track.dat').write_text('disc track')
+            config = disc / 'FEDATA/PC/CONFIG'
+            config.mkdir(parents=True)
+            (config / 'config.dat').write_text('default settings')
+            for name in ('INSTALL.NFS', 'NFS2SEA.EXE', 'EACSND.DLL'):
+                (disc / name).write_text(name)
+            release = root / 'release.json'
+            release.write_text(json.dumps({
+                'build_id': 'cached',
+                'executable_sha256': backend.digest(disc / 'NFS2SEA.EXE'),
+                'sound_sha256': backend.digest(disc / 'EACSND.DLL'),
+            }))
+            cache_root = root / 'Application Support'
+            assets_root = root / 'Games' / 'NFS2SEA'
+            mounted = plistlib.dumps({'system-entities': [{'mount-point': str(disc)}]})
+            with mock.patch.object(backend, 'cache_valid', return_value=True), \
+                    mock.patch.object(backend.subprocess, 'check_output', return_value=mounted), \
+                    mock.patch.object(backend, 'run', side_effect=lambda cmd, log, env: prepare_disc(disc, cmd[-1])):
+                _, data = backend.prepare_iso(iso, root, cache_root, io.StringIO(), assets_root=assets_root)
+                assets = assets_root / backend.digest(iso) / 'GameData'
+                self.assertTrue((data / 'GAMEDATA/TRACKS').is_symlink())
+                self.assertEqual((assets / 'GAMEDATA/TRACKS/track.dat').read_text(), 'disc track')
+                self.assertFalse((assets / 'FEDATA/PC/CONFIG').exists())
+                settings = data / 'FEDATA/PC/CONFIG/config.dat'
+                self.assertEqual(settings.read_text(), 'default settings')
+                settings.write_text('custom settings')
+                save = data / 'session-state.dat'
+                save.write_text('saved progress')
+                shutil.rmtree(assets)
+                backend.prepare_iso(iso, root, cache_root, io.StringIO(), assets_root=assets_root)
+                self.assertEqual((data / 'GAMEDATA/TRACKS/track.dat').read_text(), 'disc track')
+                self.assertEqual(settings.read_text(), 'custom settings')
+                self.assertEqual(save.read_text(), 'saved progress')
 
     def test_interrupted_game_data_import_leaves_no_partial_installation(self):
         with tempfile.TemporaryDirectory() as temporary:

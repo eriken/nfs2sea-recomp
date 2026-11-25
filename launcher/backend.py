@@ -17,6 +17,13 @@ from tempfile import TemporaryDirectory
 from disc_image import open_disc_image
 
 
+DISC_ASSETS = {
+    '.': {'nfs2sea.exe', 'eacsnd.dll', 'install.win'},
+    'fedata/pc': {'art', 'audio', 'movies', 'text'},
+    'gamedata': {'audio', 'carmodel', 'dashhud', 'pause', 'render', 'sim', 'tracks'},
+}
+
+
 def status(message):
     print('STATUS: ' + message, flush=True)
 
@@ -71,6 +78,60 @@ def stage_game_data(destination):
         staged.rename(destination)
 
 
+def disc_asset_paths(root):
+    # The original Windows game also writes into FEDATA and GAMEDATA.
+    # Keep the config, save, stats, preferences, and temporary track directories local.
+    for parent, names in DISC_ASSETS.items():
+        directory = root
+        for component in Path(parent).parts:
+            directory = next((path for path in directory.iterdir()
+                              if path.name.casefold() == component and path.is_dir()), None)
+            if directory is None:
+                break
+        if directory is not None:
+            for path in directory.iterdir():
+                if path.name.casefold() in names:
+                    yield path.relative_to(root)
+
+
+def copy_disc_assets(source, assets):
+    with stage_game_data(assets) as staged:
+        staged.mkdir()
+        for relative in disc_asset_paths(source):
+            original, target = source / relative, staged / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if original.is_dir():
+                shutil.copytree(original, target)
+            else:
+                shutil.copy2(original, target)
+        if not (staged / 'install.win').is_file():
+            raise RuntimeError('The imported game assets are incomplete.')
+
+
+def link_disc_assets(game_data, assets):
+    # Preserve the game's original paths, including lookups by older cached builds.
+    for relative in disc_asset_paths(assets):
+        link = game_data / relative
+        target = assets / relative
+        if link.is_symlink():
+            if link.resolve() != target.resolve():
+                raise RuntimeError(f'Unexpected game asset link: {link}')
+            continue
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(target, target_is_directory=target.is_dir())
+            continue
+        # Keep the original entry intact until its replacement link is ready.
+        with TemporaryDirectory(prefix='.asset-', dir=link.parent) as temporary:
+            original = Path(temporary) / link.name
+            link.rename(original)
+            try:
+                link.symlink_to(target, target_is_directory=target.is_dir())
+            except OSError:
+                original.rename(link)
+                raise
+
+
 def prepare(image, resources, cache_root, log):
     if not image.is_file():
         raise RuntimeError('Choose an existing ISO or CUE/BIN disc image, then try Launch again.')
@@ -79,7 +140,7 @@ def prepare(image, resources, cache_root, log):
         return prepare_iso(iso, resources, cache_root, log)
 
 
-def prepare_iso(iso, resources, cache_root, log):
+def prepare_iso(iso, resources, cache_root, log, *, assets_root=None):
     if not iso.is_file():
         raise RuntimeError('Choose an existing ISO file, then try Launch again.')
     configuration = json.loads((resources / 'release.json').read_text())
@@ -89,16 +150,24 @@ def prepare_iso(iso, resources, cache_root, log):
     installations = cache_root / 'Installations'
     directory = installations / (iso_hash + '-' + build_id[:12])
     game_data = installations / iso_hash / 'GameData'
+    if assets_root is None:
+        assets_root = Path.home() / 'Games' / 'NFS2SEA'
+    assets = assets_root / iso_hash / 'GameData'
     if not game_data.exists():
         legacy = latest_legacy_game_data(installations, iso_hash)
         if legacy is not None:
             status('Bringing your existing game data and saves forward…')
             with stage_game_data(game_data) as staged:
                 shutil.copytree(legacy, staged)
-    if game_data.exists() and not (game_data / 'install.win').is_file():
-        print('Incomplete game data: ' + str(game_data), file=log)
-        raise RuntimeError('Your shared game data is incomplete. Open the log for details.')
-    if game_data.is_dir() and cache_valid(directory, iso_hash, build_id):
+    if not assets.exists() and (game_data / 'install.win').is_file():
+        status('Moving your imported game assets to Games…')
+        copy_disc_assets(game_data, assets)
+    if assets.exists():
+        if not (assets / 'install.win').is_file():
+            raise RuntimeError(f'Your imported game assets are incomplete: {assets}')
+        link_disc_assets(game_data, assets)
+    needs_build = not cache_valid(directory, iso_hash, build_id)
+    if assets.is_dir() and not needs_build:
         status('Using your prepared game.')
         return directory, game_data
     directory.mkdir(parents=True, exist_ok=True)
@@ -117,26 +186,26 @@ def prepare_iso(iso, resources, cache_root, log):
         executable, sound = find(mount, 'NFS2SEA.EXE'), find(mount, 'EACSND.DLL')
         if digest(executable) != configuration['executable_sha256'] or digest(sound) != configuration['sound_sha256']:
             raise RuntimeError('This disc image contains an unsupported game revision. Use the supported September 1997 Need for Speed II SE disc.')
-        # Original artwork is extracted only from the user's private disc.
-        icons = [item for item in mount.iterdir() if item.name.casefold() == 'nfs2sea.ico']
-        if icons:
-            shutil.copy2(icons[0], directory / 'Game.ico')
-            try:
-                run([sys.executable, source / 'tools/convert_disc_icon.py', '--ico', directory / 'Game.ico',
-                     '--output', directory], log, env)
-            except (OSError, subprocess.CalledProcessError) as error:
-                print('Optional disc icon conversion failed: ' + str(error), file=log)
-        status('Preparing the accelerated game from your disc image…')
-        run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
-             '--output', directory / 'generated'], log, env)
-        if not game_data.exists():
-            status('Copying game files to your private library…')
-            with stage_game_data(game_data) as staged:
+        if not assets.exists():
+            status('Copying game assets to Games…')
+            with TemporaryDirectory(prefix='.import-', dir=installations) as temporary:
+                imported = Path(temporary) / 'GameData'
                 run([sys.executable, source / 'tools/prepare_game_data.py', '--cd-root', mount,
-                     '--output', staged], log, env)
+                     '--output', imported], log, env)
+                if not game_data.exists():
+                    game_data.parent.mkdir(parents=True, exist_ok=True)
+                    imported.rename(game_data)
+                    imported = game_data
+                copy_disc_assets(imported, assets)
+                link_disc_assets(game_data, assets)
+        if needs_build:
+            prepare_build_inputs(mount, executable, sound, directory, source, log, env)
     finally:
         if device:
             subprocess.run(['/usr/bin/hdiutil', 'detach', device], stdout=log, stderr=subprocess.STDOUT)
+
+    if not needs_build:
+        return directory, game_data
 
     status('Building your game locally. This first launch can take a few minutes…')
     compiler = subprocess.check_output(['/usr/bin/xcrun', '--find', 'clang++'], stderr=log).decode().strip()
@@ -167,6 +236,21 @@ def prepare_iso(iso, resources, cache_root, log):
         'iso_sha256': iso_hash, 'build_id': build_id, 'binary_sha256': digest(binary)
     }, indent=2) + '\n')
     return directory, game_data
+
+
+def prepare_build_inputs(mount, executable, sound, directory, source, log, env):
+    # Original artwork is extracted only from the user's private disc.
+    icons = [item for item in mount.iterdir() if item.name.casefold() == 'nfs2sea.ico']
+    if icons:
+        shutil.copy2(icons[0], directory / 'Game.ico')
+        try:
+            run([sys.executable, source / 'tools/convert_disc_icon.py', '--ico', directory / 'Game.ico',
+                 '--output', directory], log, env)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print('Optional disc icon conversion failed: ' + str(error), file=log)
+    status('Preparing the accelerated game from your disc image…')
+    run([sys.executable, source / 'tools/generate.py', '--exe', executable, '--sound-dll', sound,
+         '--output', directory / 'generated'], log, env)
 
 
 def game_bundle(directory, resources, log):
