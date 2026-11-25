@@ -206,6 +206,7 @@ void Renderer::present()
     Gamepad::updateKeys();
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(m_window->m_window, &w, &h);
+    Mouse::present(m_window->m_window, w, h, m_width, m_height);
     drawPresentation(w, h);
     glFlush();
     static unsigned readbackFrames = 0;

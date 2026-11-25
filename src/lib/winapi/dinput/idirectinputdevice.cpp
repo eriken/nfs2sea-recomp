@@ -1,6 +1,9 @@
 #include <winapi/dinput/idirectinputdevice.h>
 #include <winapi/wrapper.h>
 #include <lib/gamepad.h>
+#include <algorithm>
+#include <array>
+#include <cstring>
 
 
 namespace win32 { namespace dinput
@@ -207,14 +210,31 @@ HRESULT IDirectInputDevice::GetDeviceState(WinApplication* app, x86::CPU& cpu,
 HRESULT IDirectInputDevice::GetDeviceData(WinApplication* app, x86::CPU& cpu,
                                           DWORD cbObjectData, LPDIDEVICEOBJECTDATA rgdod, LPDWORD pdwInOut, DWORD dwFlags)
 {
-    NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(cbObjectData);
-    NFS2_USE(rgdod);
-    NFS2_USE(pdwInOut);
-    NFS2_USE(dwFlags);
-    NFS2_ASSERT(dynamic_cast<Mouse*>(m_resource));
-    *pdwInOut = 0;
+    auto* mouse = dynamic_cast<Mouse*>(m_resource);
+    static_assert(sizeof(Mouse::Record) == 16);
+    if (!mouse || !pdwInOut ||
+        (cbObjectData != sizeof(Mouse::Record) && cbObjectData != sizeof(DIDEVICEOBJECTDATA)))
+        return 0x80070057; // E_INVALIDARG
+
+    // The supported game's DirectInput consumer accumulates relative motion
+    // into this cursor and can recenter or restrict it when changing menus.
+    const Mouse::Cursor cursor{
+        app->getMemory<int32_t>(0x4e6710), app->getMemory<int32_t>(0x4e6714),
+        app->getMemory<int32_t>(0x4e6700), app->getMemory<int32_t>(0x4e6704),
+        app->getMemory<int32_t>(0x4e6708), app->getMemory<int32_t>(0x4e670c),
+    };
+    constexpr DWORD peekFlag = 1;
+    std::array<Mouse::Record, 32> records;
+    const size_t count = mouse->read(rgdod ? records.data() : nullptr,
+        rgdod ? std::min<size_t>(*pdwInOut, records.size()) : *pdwInOut, dwFlags & peekFlag, cursor);
+    auto* destination = reinterpret_cast<unsigned char*>(rgdod);
+    for (size_t i = 0; rgdod && i < count; ++i) {
+        std::memcpy(destination, &records[i], sizeof(records[i]));
+        std::memset(destination + sizeof(records[i]), 0, cbObjectData - sizeof(records[i]));
+        destination += cbObjectData;
+    }
+    *pdwInOut = DWORD(count);
     return 0;
 }
 

@@ -70,7 +70,7 @@ def install_playback_skip(generated, target, continuation, setting):
     path.write_text('#include <cstdlib>\n#include <cstring>\n' + source.replace(target, guard + target, 1))
 
 
-def install_gamepad_hooks(generated):
+def install_input_hooks(generated):
     hooks = {
         # Claim controller input before rendering or reading keyboard events. Otherwise
         # a synthetic arrow can be handled first and the same stick movement can
@@ -89,13 +89,16 @@ def install_gamepad_hooks(generated):
             '    cpu.eax = win32::Gamepad::isMenuConfirmPressed(cpu.ecx);\n{}',
         'L_0x00475fc9:':
             '{}\n    cpu.flags.zf = !win32::Gamepad::isMenuConfirmPressed(cpu.esi);',
+        # The native pointer is drawn only when its menu artwork is available.
+        'void Application::sub_424ce0(WinApplication* app, x86::CPU& cpu)\n{':
+            '{}\n    if (app->getMemory<x86::reg32>(0x4d2b44)) win32::Mouse::markMenuFrame();',
     }
     sources = {path: path.read_text() for path in generated.glob('*.cpp')}
     changed = set()
     for target, replacement in hooks.items():
         matches = [path for path, source in sources.items() if target in source]
         if len(matches) != 1 or sources[matches[0]].count(target) != 1:
-            raise RuntimeError(f'Expected exactly one supported controller hook at {target.strip()}.')
+            raise RuntimeError(f'Expected exactly one supported input hook at {target.strip()}.')
         path = matches[0]
         sources[path] = sources[path].replace(target, replacement.format(target), 1)
         changed.add(path)
@@ -190,7 +193,7 @@ def main():
         os.chdir(previous_cwd)
     generated = output / 'src/nfs2sea/disassembly'
     install_widescreen_hook(generated)
-    install_gamepad_hooks(generated)
+    install_input_hooks(generated)
     install_session_hooks(generated)
     # Follow the original menu path taken before the idle timeout.
     install_playback_skip(generated, '    // 0040d731  e86a7fffff             -call 0x4056a0',

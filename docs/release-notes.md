@@ -1,3 +1,9 @@
+## Changes in 0.3.25
+
+- Point and click in the in-game menus using the original game cursor.
+- Match mouse input to the visible menu area in windowed and fullscreen modes, including Retina displays.
+- Ignore clicks in the black borders and release held buttons when the game loses focus.
+
 ## Changes in 0.3.24
 
 - Redesign the launcher with a circuit display, a prominent Launch button, and grouped display and startup settings.
