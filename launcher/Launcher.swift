@@ -31,14 +31,12 @@ final class LauncherModel: ObservableObject {
     @Published var status = "Choose your game disc image to begin."
     @Published var error: String?
     @Published var needsTools = false
-    @Published var gameIcon: NSImage?
 
     let library = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("NFS2SEA", isDirectory: true)
 
     init() {
         if let path = UserDefaults.standard.string(forKey: "gameIconPath"), let image = NSImage(contentsOfFile: path) {
-            gameIcon = image
             NSApp.applicationIconImage = image
         }
         if let path = UserDefaults.standard.string(forKey: "lastISO"), FileManager.default.fileExists(atPath: path) {
@@ -136,7 +134,6 @@ final class LauncherModel: ObservableObject {
                         pending.removeSubrange(...newline)
                         await MainActor.run {
                             if line.hasPrefix("ICON: "), let image = NSImage(contentsOfFile: String(line.dropFirst(6))) {
-                                self.gameIcon = image
                                 NSApp.applicationIconImage = image
                                 UserDefaults.standard.set(String(line.dropFirst(6)), forKey: "gameIconPath")
                             }
@@ -177,86 +174,253 @@ final class LauncherModel: ObservableObject {
     }
 }
 
+private let launcherAccent = Color(red: 1.0, green: 0.47, blue: 0.26)
+private let launcherMuted = Color(red: 0.65, green: 0.69, blue: 0.75)
+
+private struct LaunchButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? .black : launcherMuted)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(isEnabled ? launcherAccent.opacity(configuration.isPressed ? 0.8 : 1) : .white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct CircuitBackdrop: View {
+    var body: some View {
+        Canvas { context, size in
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: size.width * x, y: size.height * y)
+            }
+
+            var grid = Path()
+            for row in 0..<12 {
+                let y = CGFloat(row) / 11
+                grid.move(to: point(0, y))
+                grid.addLine(to: point(1, y))
+            }
+            for column in 0..<12 {
+                let x = CGFloat(column) / 11
+                grid.move(to: point(x, 0))
+                grid.addLine(to: point(x, 1))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.06)), lineWidth: 1)
+
+            var track = Path()
+            track.move(to: point(0.19, 0.68))
+            track.addCurve(to: point(0.22, 0.40), control1: point(0.07, 0.63), control2: point(0.09, 0.44))
+            track.addLine(to: point(0.46, 0.31))
+            track.addQuadCurve(to: point(0.54, 0.21), control: point(0.53, 0.29))
+            track.addQuadCurve(to: point(0.80, 0.20), control: point(0.62, 0.08))
+            track.addCurve(to: point(0.87, 0.46), control1: point(0.96, 0.29), control2: point(0.94, 0.36))
+            track.addQuadCurve(to: point(0.74, 0.56), control: point(0.84, 0.52))
+            track.addQuadCurve(to: point(0.68, 0.74), control: point(0.67, 0.62))
+            track.addCurve(to: point(0.42, 0.80), control1: point(0.70, 0.90), control2: point(0.52, 0.91))
+            track.addLine(to: point(0.19, 0.68))
+            track.closeSubpath()
+
+            for width in [CGFloat(26), 16, 8] {
+                context.stroke(track, with: .color(launcherAccent.opacity(0.08)),
+                               style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            }
+            context.stroke(track, with: .color(launcherAccent.opacity(0.72)),
+                           style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct LauncherView: View {
     @AppStorage("widescreen") private var widescreen = false
     @AppStorage("videoMode") private var videoMode = LauncherVideoMode.initialSelection
     @AppStorage("disableIdleDemo") private var disableIdleDemo = false
     @AppStorage("skipIntro") private var skipIntro = false
     @StateObject private var model = LauncherModel()
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 14) {
-                if let icon = model.gameIcon {
-                    Image(nsImage: icon).resizable().interpolation(.none).scaledToFit().frame(width: 56, height: 56)
-                } else if let url = Bundle.main.url(forResource: "Launcher", withExtension: "png"), let image = NSImage(contentsOf: url) {
-                    Image(nsImage: image).resizable().scaledToFit().frame(width: 56, height: 56)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Need for Speed II SE").font(.title2.bold())
-                    Text("3dfx · Apple Silicon").foregroundStyle(.secondary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Your game disc").font(.headline)
-                HStack {
-                    Text(model.iso?.lastPathComponent ?? "No disc image selected")
-                        .lineLimit(1).truncationMode(.middle).foregroundStyle(model.iso == nil ? .secondary : .primary)
-                    Spacer()
-                    Button("Choose disc image…") { model.chooseISO() }.disabled(model.busy)
-                }
-                Text("The first launch prepares a private copy of your game. Later launches use that copy.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Picker("Video modes", selection: $videoMode) {
-                Text("Original").tag(1)
-                Text("Enhance").tag(2)
-                Text("Enhance 2x").tag(3)
-                Text("Native").tag(4)
-            }.disabled(model.busy)
-            Toggle("Widescreen races", isOn: $widescreen).disabled(model.busy)
-            Text("Menus keep their original 4:3 layout.").font(.caption).foregroundStyle(.secondary)
-            Text("Option–Return toggles fullscreen during play.").font(.caption).foregroundStyle(.secondary)
-            Text("Original, Enhance and Enhance 2x open in progressively larger windows. Native opens fullscreen at your display’s pixel resolution. All modes include 4× anti-aliasing; original artwork retains its original detail.")
-                .font(.caption).foregroundStyle(.secondary)
-            Toggle("Skip intro on launch", isOn: $skipIntro).disabled(model.busy)
-            Toggle("Disable idle demo", isOn: $disableIdleDemo).disabled(model.busy)
-            Button("Reset Tournament Progress…") { model.confirmTournamentReset = true }
-                .disabled(model.iso == nil || model.busy)
-            VStack(alignment: .leading, spacing: 8) {
-                if model.busy { ProgressView().controlSize(.small) }
-                Text(model.status).font(.callout)
-                if let error = model.error {
-                    Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
-                }
-            }.frame(minHeight: 65, alignment: .topLeading)
-            HStack {
-                if model.needsTools {
-                    Button("Install Build Tools…") { model.installTools() }
-                } else {
-                    Text("Your disc image and game files stay on this Mac.").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if model.error != nil { Button("Open Log") { model.openLog() } }
-                if model.gameRunning {
-                    Button("Return to Game") { model.activateRunningGame() }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Launch") {
-                        model.launch(videoMode: videoMode, widescreen: widescreen, disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
-                    }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(model.iso == nil || model.busy)
-                }
-            }
+
+    private var selectedModeDescription: String {
+        switch LauncherVideoMode(rawValue: videoMode) ?? .original {
+        case .original: return "Original rendering resolution in a compact window."
+        case .enhance: return "Sharper rendering in a larger window."
+        case .enhance2x: return "Sharper rendering in the largest windowed mode."
+        case .native: return "Fullscreen at your display’s native resolution."
         }
-        .padding(28).frame(width: 540)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            playPanel
+                .frame(width: 464)
+                .frame(maxHeight: .infinity)
+            Rectangle()
+                .fill(.white.opacity(0.08))
+                .frame(width: 1)
+                .accessibilityHidden(true)
+            settings
+                .frame(width: 482)
+        }
+        .fixedSize(horizontal: true, vertical: true)
+        .background(Color(red: 0.071, green: 0.082, blue: 0.106))
+        .foregroundStyle(.white)
+        .tint(launcherAccent)
+        .preferredColorScheme(.dark)
         .alert("Reset Tournament progress?", isPresented: $model.confirmTournamentReset) {
             Button("Cancel", role: .cancel) {}
             Button("Reset Tournament", role: .destructive) { model.resetTournamentProgress() }
         } message: {
             Text("Your next Tournament starts from the first track with standings cleared. Your car and opponent setup are kept. Single Race and Knockout progress are unchanged.")
         }
-        .task { if model.iso == nil { model.chooseISO() } }
+    }
+
+    private var playPanel: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Need for Speed II SE")
+                .font(.system(size: 42, weight: .black, design: .default))
+                .tracking(-1.8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+                .accessibilityAddTraits(.isHeader)
+
+            CircuitBackdrop()
+                .frame(height: 178)
+                .padding(.horizontal, -25)
+
+            Spacer(minLength: 0)
+
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 9) {
+                    Image(systemName: "opticaldisc")
+                        .foregroundStyle(launcherAccent)
+                        .accessibilityHidden(true)
+                    Text(model.iso?.lastPathComponent ?? "No disc image selected")
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(model.iso?.lastPathComponent ?? "Choose an ISO or CUE/BIN image to play.")
+                    Spacer(minLength: 0)
+                }
+                if model.iso != nil {
+                    Button("Change Disc…") { model.chooseISO() }
+                        .controlSize(.small)
+                        .disabled(model.busy)
+                }
+            }
+            .padding(12)
+            .background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 10))
+
+            primaryAction
+                .buttonStyle(LaunchButtonStyle())
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(25)
+        .background(
+            LinearGradient(colors: [Color(red: 0.21, green: 0.10, blue: 0.08),
+                                    Color(red: 0.09, green: 0.09, blue: 0.13),
+                                    Color(red: 0.065, green: 0.073, blue: 0.097)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        )
+    }
+
+    private var primaryAction: some View {
+        let title = model.gameRunning ? "Return to Game" : model.iso == nil ? "Choose Disc Image…" : "Launch"
+        let icon = model.iso == nil ? "opticaldisc" : "play.fill"
+        return Button {
+            if model.gameRunning {
+                model.activateRunningGame()
+            } else if model.iso == nil {
+                model.chooseISO()
+            } else {
+                model.launch(videoMode: videoMode, widescreen: widescreen,
+                             disableIdleDemo: disableIdleDemo, skipIntro: skipIntro)
+            }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15, weight: .bold))
+        }
+        .disabled(model.busy && !model.gameRunning)
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Display")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Picker("Video mode", selection: $videoMode) {
+                    Text("Original").tag(1)
+                    Text("Enhance").tag(2)
+                    Text("Enhance 2x").tag(3)
+                    Text("Native").tag(4)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(selectedModeDescription)
+                    .font(.callout)
+                    .foregroundStyle(launcherMuted)
+                Toggle("Widescreen races", isOn: $widescreen)
+                    .help("Menus retain their original 4:3 layout.")
+                Text("Option–Return toggles fullscreen during play.")
+                    .font(.caption)
+                    .foregroundStyle(launcherMuted)
+            }
+            .disabled(model.busy)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Startup")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Toggle("Skip intro on launch", isOn: $skipIntro)
+                Toggle("Disable idle demo", isOn: $disableIdleDemo)
+            }
+            .disabled(model.busy)
+
+            Divider()
+
+            Button("Reset Tournament Progress…") { model.confirmTournamentReset = true }
+                .disabled(model.iso == nil || model.busy)
+
+            statusPanel
+        }
+        .padding(26)
+    }
+
+    private var statusPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if model.busy && !model.gameRunning {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: model.error != nil ? "exclamationmark.circle" :
+                            model.gameRunning ? "play.circle" : model.iso == nil ? "info.circle" : "checkmark.circle")
+                        .foregroundStyle(launcherAccent)
+                        .accessibilityHidden(true)
+                }
+                Text(model.status)
+                    .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = model.error {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(Color(red: 1, green: 0.62, blue: 0.53))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    if model.needsTools {
+                        Button("Install Build Tools…") { model.installTools() }
+                    }
+                    Button("Open Log") { model.openLog() }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

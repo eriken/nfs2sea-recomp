@@ -1,3 +1,9 @@
+## Changes in 0.3.24
+
+- Redesign the launcher with a circuit display, a prominent Launch button, and grouped display and startup settings.
+- Choose a disc image from the launcher’s main screen on first run.
+- Move imported game assets to `~/Games/NFS2SEA`. Existing saves and settings stay in Application Support.
+
 ## Changes in 0.3.23
 
 - Keep the launcher available in the background while the game is running so app switching can return to it.
