@@ -24,7 +24,7 @@ jobs:
   build:
     needs: source
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
@@ -36,8 +36,69 @@ jobs:
       - name: Verify native ARM64 runner
         run: test "$(uname -m)" = arm64
       - run: python -m pip install -r requirements.txt
+      - name: Set up Developer ID and Apple notarization
+        if: github.ref_type == 'tag'
+        id: signing
+        shell: bash
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          : "${MACOS_CERTIFICATE_P12_BASE64:?Set the MACOS_CERTIFICATE_P12_BASE64 Actions secret}"
+          : "${MACOS_CERTIFICATE_PASSWORD:?Set the MACOS_CERTIFICATE_PASSWORD Actions secret}"
+          : "${APPLE_NOTARY_KEY_P8_BASE64:?Set the APPLE_NOTARY_KEY_P8_BASE64 Actions secret}"
+          : "${APPLE_NOTARY_KEY_ID:?Set the APPLE_NOTARY_KEY_ID Actions secret}"
+          : "${APPLE_NOTARY_ISSUER_ID:?Set the APPLE_NOTARY_ISSUER_ID Actions secret}"
+
+          umask 077
+          credentials_dir="$(mktemp -d "$RUNNER_TEMP/nfs2sea-credentials.XXXXXX")"
+          trap 'rm -rf "$credentials_dir"' EXIT
+          keychain="$RUNNER_TEMP/nfs2sea-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$MACOS_CERTIFICATE_P12_BASE64" | base64 -D > "$credentials_dir/signing.p12"
+          printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | base64 -D > "$credentials_dir/notary.p8"
+
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$credentials_dir/signing.p12" -f pkcs12 -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            awk '/"Developer ID Application:/ {print $2}')"
+          if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+            echo "::error::The certificate archive must contain exactly one valid Developer ID Application identity."
+            exit 1
+          fi
+          xcrun notarytool store-credentials nfs2sea-release --keychain "$keychain" \
+            --key "$credentials_dir/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" \
+            --issuer "$APPLE_NOTARY_ISSUER_ID"
+          printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
       - name: Build and audit asset-free launcher
+        if: github.ref_type != 'tag'
         run: python tools/build_macos_release.py --version "$RELEASE_VERSION" --build-id "$GITHUB_SHA"
+      - name: Build, sign, and notarize release DMG
+        if: github.ref_type == 'tag'
+        env:
+          SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          python tools/build_macos_release.py --version "$RELEASE_VERSION" --build-id "$GITHUB_SHA" \
+            --sign-identity "$SIGN_IDENTITY" --notary-profile nfs2sea-release \
+            --notary-keychain "$RUNNER_TEMP/nfs2sea-signing.keychain-db"
+      - name: Remove release keychain
+        if: always() && github.ref_type == 'tag'
+        run: |
+          keychain="$RUNNER_TEMP/nfs2sea-signing.keychain-db"
+          if [[ -f "$keychain" ]]; then
+            security delete-keychain "$keychain"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64-launcher
@@ -62,6 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd release-assets && sha256sum -c SHA256SUMS)
           python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
           gh release create "$GITHUB_REF_NAME" release-assets/*.dmg release-assets/SHA256SUMS \
             --verify-tag --latest --title "NFS II SE Launcher $(date -u +%F)" \

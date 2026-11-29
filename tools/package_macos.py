@@ -19,7 +19,7 @@ def run(args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def package(build, sdl, version, build_id, destination):
+def package(build, sdl, version, build_id, destination, sign_identity=None):
     if not re.fullmatch(r'v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?', version):
         raise ValueError('Use a semantic release version.')
     folder = destination / ('nfs2sea-launcher-' + version + '-macos-arm64')
@@ -83,10 +83,15 @@ def package(build, sdl, version, build_id, destination):
             'LSMinimumSystemVersion': '15.0', 'NSHighResolutionCapable': True}
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     run(['/usr/bin/install_name_tool', '-id', '@rpath/libSDL3.0.dylib', contents / 'Frameworks/libSDL3.0.dylib'])
-    for library in app.rglob('*.dylib'):
-        run(['/usr/bin/codesign', '--force', '--sign', '-', library])
-    run(['/usr/bin/codesign', '--force', '--sign', '-', app])
-    (folder / 'README.txt').write_text('''NFS II SE Launcher — Apple Silicon release
+    signing = ['/usr/bin/codesign', '--force', '--sign', sign_identity or '-']
+    if sign_identity:
+        signing += ['--timestamp', '--options', 'runtime']
+    for library in sorted(app.rglob('*.dylib')):
+        run([*signing, library])
+    run([*signing, app])
+    signing_note = 'This launcher is signed with a Developer ID Application certificate.' if sign_identity else (
+        'This launcher is ad-hoc signed. macOS may show a security warning.')
+    (folder / 'README.txt').write_text(f'''NFS II SE Launcher — Apple Silicon release
 
 Requires macOS 15 or later and Apple's Command Line Tools.
 Drag NFS II SE Launcher.app to Applications, then eject the disk image.
@@ -100,8 +105,8 @@ Saves and in-game settings remain in ~/Library/Application Support/NFS2SEA.
 Keep your disc image available when choosing a new disc. Later launches reuse the cached installation.
 Only the documented September 1997 SE revision is currently supported.
 
-This release is ad-hoc signed. Developer ID signing and notarization
-are not configured. Rendering limitations and source notices are documented at
+{signing_note}
+Rendering limitations and source notices are documented at
 https://github.com/eriken/nfs2sea-recomp
 ''')
     manifest = {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -117,8 +122,10 @@ def main():
     parser.add_argument('--version', required=True)
     parser.add_argument('--build-id', required=True)
     parser.add_argument('--destination', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--sign-identity', help='Developer ID Application certificate name or fingerprint')
     args = parser.parse_args()
-    print(package(args.build.resolve(), args.sdl_prefix.resolve(), args.version, args.build_id, args.destination.resolve()))
+    print(package(args.build.resolve(), args.sdl_prefix.resolve(), args.version, args.build_id,
+                  args.destination.resolve(), args.sign_identity))
 
 if __name__ == '__main__':
     main()

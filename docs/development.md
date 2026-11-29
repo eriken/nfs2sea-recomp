@@ -61,10 +61,35 @@ executable segments. CI repeats this check. No game files are used by public CI.
 ## Release builds
 
 GitHub Actions checks source boundaries and builds the ARM64 launcher on macOS 15.
-Tags matching `v*` publish a regular GitHub release with a compressed DMG and SHA-256 checksum.
-No game files or generated game translation enter CI. Both the package directory
-and the contents of the final DMG are audited before upload. The DMG includes an
-Applications shortcut for installing the launcher.
+Tags matching `v*` publish a GitHub release once the Developer ID–signed DMG
+passes Apple's notarization and the stapled ticket validates. The workflow writes
+the SHA-256 checksum after stapling and checks it again before publishing. Branch
+and pull request builds use ad-hoc signing and require no Apple credentials.
+
+No game files or generated game translation enter CI. The workflow audits the
+package directory and the DMG contents. The DMG includes an Applications
+shortcut for installing the launcher.
+
+### GitHub Actions setup
+
+In **Settings → Secrets and variables → Actions**, add these repository secrets
+before pushing a release tag.
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12_BASE64` | Base64 of a password-protected `.p12` export containing one Developer ID Application certificate and its private key |
+| `MACOS_CERTIFICATE_PASSWORD` | Password used for that export |
+| `APPLE_NOTARY_KEY_P8_BASE64` | Base64 of the App Store Connect team API key's `.p8` file |
+| `APPLE_NOTARY_KEY_ID` | Key ID shown in App Store Connect |
+| `APPLE_NOTARY_ISSUER_ID` | Issuer ID shown in App Store Connect |
+
+Export the signing identity from Keychain Access and generate a team API key in
+App Store Connect under **Users and Access → Integrations → App Store Connect
+API**. Encode the `.p12` and `.p8` files with `base64 -i /path/to/file` when
+setting the two Base64 secrets. The runner imports the credentials into a
+temporary keychain and deletes it after the build.
+
+### Local builds
 
 To reproduce locally, install CMake and the Python requirements, then run:
 
@@ -73,6 +98,30 @@ To reproduce locally, install CMake and the Python requirements, then run:
 ```
 
 SDL is built from a pinned source revision. The package targets macOS 15 ARM64.
+
+For a Developer ID release, install a Developer ID Application certificate and
+its private key in Keychain, then create a notarization profile once. The command
+prompts for the App Store Connect credentials and saves them in Keychain.
+
+```sh
+xcrun notarytool store-credentials nfs2sea-notary
+security find-identity -v -p codesigning
+.venv/bin/python tools/build_macos_release.py --version v0.3.25 \
+  --sign-identity 'Developer ID Application: NAME (TEAMID)' \
+  --notary-profile nfs2sea-notary
+```
+
+The builder signs the launcher and its libraries with hardened runtime and
+secure timestamps, signs the DMG, and waits for Apple to accept it. It staples
+and validates the ticket after auditing the image, then writes its SHA-256
+checksum. Omitting `--notary-profile` creates a signed DMG awaiting notarization.
+To submit that DMG later or retry an interrupted submission, use the existing
+image without rebuilding:
+
+```sh
+.venv/bin/python tools/build_macos_release.py --notary-profile nfs2sea-notary \
+  --notarize-existing dist/nfs2sea-launcher-v0.3.25-macos-arm64.dmg
+```
 
 ## Tests without game files
 

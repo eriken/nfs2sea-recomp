@@ -23,7 +23,7 @@ The first launch prepares the game and can take a few minutes. If Apple's
 Command Line Tools are missing, the launcher offers to open their installer.
 Later launches reuse the prepared game. Homebrew isn't needed.
 
-The app isn't notarized by Apple, so macOS may show a security warning.
+macOS may show a security warning for builds distributed without Apple notarization.
 
 ## Video options
 
