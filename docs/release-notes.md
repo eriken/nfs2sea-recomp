@@ -1,3 +1,7 @@
+## Changes in 0.3.26
+
+- The macOS installer and launcher are now signed with Developer ID and notarized by Apple.
+
 ## Changes in 0.3.25
 
 - Point and click in the in-game menus using the original game cursor.
