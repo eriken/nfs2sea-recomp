@@ -1,3 +1,8 @@
+## Changes in 0.3.27
+
+- Simplify the macOS installer so it contains only the launcher and the Applications shortcut.
+- The installer is signed with Developer ID and notarized by Apple.
+
 ## Changes in 0.3.26
 
 - The macOS installer and launcher are now signed with Developer ID and notarized by Apple.

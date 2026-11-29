@@ -89,26 +89,6 @@ def package(build, sdl, version, build_id, destination, sign_identity=None):
     for library in sorted(app.rglob('*.dylib')):
         run([*signing, library])
     run([*signing, app])
-    signing_note = 'This launcher is signed with a Developer ID Application certificate.' if sign_identity else (
-        'This launcher is ad-hoc signed. macOS may show a security warning.')
-    (folder / 'README.txt').write_text(f'''NFS II SE Launcher — Apple Silicon release
-
-Requires macOS 15 or later and Apple's Command Line Tools.
-Drag NFS II SE Launcher.app to Applications, then eject the disk image.
-Open the installed app, choose your Need for Speed II SE ISO or CUE file, and press Launch.
-The first launch builds the private game component locally and may take a few minutes.
-The app offers Apple's build-tool installer if those tools are missing. Homebrew is not needed.
-
-No game assets, original executables, or generated game code are in this download.
-Imported game assets live in ~/Games/NFS2SEA.
-Saves and in-game settings remain in ~/Library/Application Support/NFS2SEA.
-Keep your disc image available when choosing a new disc. Later launches reuse the cached installation.
-Only the documented September 1997 SE revision is currently supported.
-
-{signing_note}
-Rendering limitations and source notices are documented at
-https://github.com/eriken/nfs2sea-recomp
-''')
     manifest = {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in sorted(folder.rglob('*')) if p.is_file()}
     (folder / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

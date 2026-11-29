@@ -31,10 +31,13 @@ def notarize(image, profile, keychain=None):
     run(['/usr/bin/xcrun', 'stapler', 'validate', image])
 
 
-def finalize_image(image, signed, profile, keychain):
+def finalize_image(image, signed, profile, keychain, manifest=None):
     if signed:
         run(['/usr/bin/codesign', '--verify', '--strict', image])
-    run([sys.executable, ROOT / 'tools/audit_release.py', '--disk-image', image])
+    audit = [sys.executable, ROOT / 'tools/audit_release.py', '--disk-image', image]
+    if manifest is not None:
+        audit += ['--manifest', manifest]
+    run(audit)
     if profile:
         notarize(image, profile, keychain)
         run(['/usr/bin/codesign', '--verify', '--strict', image])
@@ -108,7 +111,7 @@ def main():
         run(['/usr/bin/codesign', '--sign', args.sign_identity, '--timestamp',
              '--identifier', 'io.github.eriken.nfs2sea-launcher.dmg', image])
     finalize_image(image, signed=bool(args.sign_identity), profile=args.notary_profile,
-                   keychain=args.notary_keychain)
+                   keychain=args.notary_keychain, manifest=folder / 'release-manifest.json')
 
 if __name__ == '__main__':
     main()

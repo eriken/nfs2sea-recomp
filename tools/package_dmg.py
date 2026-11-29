@@ -13,7 +13,9 @@ def package(directory, output, volume_name):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         staging = Path(temp) / 'image'
-        shutil.copytree(directory, staging, symlinks=True)
+        app = directory / 'NFS II SE Launcher.app'
+        staging.mkdir()
+        shutil.copytree(app, staging / app.name, symlinks=True)
         (staging / 'Applications').symlink_to('/Applications', target_is_directory=True)
         subprocess.run(['/usr/bin/hdiutil', 'create', '-srcfolder', str(staging),
                         '-volname', volume_name, '-format', 'UDZO', str(output)], check=True)

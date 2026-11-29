@@ -15,10 +15,13 @@ ALLOWED_NATIVE = {'Contents/MacOS/NFS2SEALauncher', 'Contents/Frameworks/libSDL3
 MAGIC = (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'!<arch>\n')
 
 
-def audit(folder):
+def audit(folder, manifest_path=None):
     app = folder / 'NFS II SE Launcher.app'
-    manifest = json.loads((folder / 'release-manifest.json').read_text())
-    actual = {str(p.relative_to(folder)) for p in folder.rglob('*') if p.is_file()} - {'release-manifest.json'}
+    actual = {str(p.relative_to(folder)) for p in folder.rglob('*') if p.is_file()}
+    if manifest_path is None:
+        manifest_path = folder / 'release-manifest.json'
+        actual.discard(manifest_path.name)
+    manifest = json.loads(manifest_path.read_text())
     if actual != set(manifest):
         raise ValueError('Release file list does not match its manifest.')
     for name, expected in manifest.items():
@@ -50,7 +53,7 @@ def audit(folder):
     print('Release audit passed: ARM64 launcher/runtime only; no game inputs or generated game translation.')
 
 
-def audit_disk_image(image):
+def audit_disk_image(image, manifest_path=None):
     subprocess.run(['/usr/bin/hdiutil', 'verify', str(image)], check=True)
     with tempfile.TemporaryDirectory() as temp:
         mount = Path(temp) / 'volume'
@@ -64,7 +67,12 @@ def audit_disk_image(image):
             for path in mount.rglob('*'):
                 if path.is_symlink() and path != applications:
                     raise ValueError('Unexpected symbolic link in disk image: ' + str(path.relative_to(mount)))
-            audit(mount)
+            if manifest_path is None and (mount / 'release-manifest.json').is_file():
+                audit(mount)
+            else:
+                if {entry.name for entry in mount.iterdir()} != {'NFS II SE Launcher.app', 'Applications'}:
+                    raise ValueError('Expected only the launcher and Applications shortcut in the disk image.')
+                audit(mount, manifest_path or image.with_suffix('') / 'release-manifest.json')
         finally:
             subprocess.run(['/usr/bin/hdiutil', 'detach', str(mount)], check=True)
 
@@ -75,11 +83,14 @@ def main():
     group.add_argument('--directory', type=Path)
     group.add_argument('--archive', type=Path, help='Audit an older ZIP release.')
     group.add_argument('--disk-image', type=Path)
+    parser.add_argument('--manifest', type=Path, help='External manifest for auditing a disk image.')
     args = parser.parse_args()
+    if args.manifest and not args.disk_image:
+        parser.error('--manifest requires --disk-image')
     if args.directory:
         audit(args.directory.resolve())
     elif args.disk_image:
-        audit_disk_image(args.disk_image.resolve())
+        audit_disk_image(args.disk_image.resolve(), args.manifest)
     else:
         with tempfile.TemporaryDirectory() as temp:
             with zipfile.ZipFile(args.archive) as archive:

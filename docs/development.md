@@ -67,8 +67,8 @@ the SHA-256 checksum after stapling and checks it again before publishing. Branc
 and pull request builds use ad-hoc signing and require no Apple credentials.
 
 No game files or generated game translation enter CI. The workflow audits the
-package directory and the DMG contents. The DMG includes an Applications
-shortcut for installing the launcher.
+package directory and verifies the mounted DMG against the build manifest.
+The DMG contains the launcher and an Applications shortcut.
 
 ### GitHub Actions setup
 
