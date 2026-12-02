@@ -137,7 +137,59 @@ def prepare(image, resources, cache_root, log):
         raise RuntimeError('Choose an existing ISO or CUE/BIN disc image, then try Launch again.')
     cache_root.mkdir(parents=True, exist_ok=True)
     with open_disc_image(image, cache_root, status) as iso:
-        return prepare_iso(iso, resources, cache_root, log)
+        directory, game_data = prepare_iso(iso, resources, cache_root, log)
+    try:
+        remember_disc(image, json.loads((directory / 'installation.json').read_text())['iso_sha256'], cache_root)
+    except (OSError, ValueError, KeyError):
+        pass  # Only affects the launcher's Build/Launch label.
+    return directory, game_data
+
+
+DISC_INDEX = 'disc-index.json'
+
+
+def disc_fingerprint(image):
+    info = image.stat()
+    return {'size': info.st_size, 'mtime_ns': info.st_mtime_ns}
+
+
+def remember_disc(image, iso_hash, cache_root):
+    """Map an unchanged image file to its disc hash, so readiness checks avoid re-reading it."""
+    path = cache_root / DISC_INDEX
+    try:
+        index = json.loads(path.read_text())
+    except (OSError, ValueError):
+        index = {}
+    index[str(image.resolve())] = dict(disc_fingerprint(image), sha256=iso_hash)
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_text(json.dumps(index, indent=2))
+    os.replace(temporary, path)
+
+
+def known_disc_hash(image, cache_root):
+    try:
+        entry = json.loads((cache_root / DISC_INDEX).read_text())[str(image.resolve())]
+        if {key: entry[key] for key in ('size', 'mtime_ns')} == disc_fingerprint(image):
+            return entry['sha256']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def launch_state(image, resources, cache_root, assets_root=None):
+    """Report 'ready' when Launch can start the game without importing or building."""
+    if not image.is_file():
+        return 'build'
+    build_id = json.loads((resources / 'release.json').read_text())['build_id']
+    iso_hash = known_disc_hash(image, cache_root)
+    if iso_hash is None and image.suffix.lower() == '.iso':
+        iso_hash = digest(image)
+        remember_disc(image, iso_hash, cache_root)
+    if iso_hash is None:
+        return 'build'  # CUE/BIN images need converting before they can be identified.
+    assets = (default_assets_root() if assets_root is None else assets_root) / iso_hash / 'GameData'
+    directory = cache_root / 'Installations' / (iso_hash + '-' + build_id[:12])
+    return 'ready' if (assets / 'install.win').is_file() and cache_valid(directory, iso_hash, build_id) else 'build'
 
 
 def prepare_iso(iso, resources, cache_root, log, *, assets_root=None):
@@ -405,9 +457,20 @@ def main():
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--reset-tournament', action='store_true')
     parser.add_argument('--remove-game-files', action='store_true')
+    parser.add_argument('--check', action='store_true',
+                        help='report whether Launch needs to import or build first; leaves game data untouched')
     args = parser.parse_args()
     if not args.remove_game_files and (args.image is None or args.resources is None):
         parser.error('--image and --resources are required')
+    if args.check:
+        # Read-only and lock-free, so it also works while the game is running.
+        args.cache_root.mkdir(parents=True, exist_ok=True)
+        try:
+            state = launch_state(args.image.resolve(), args.resources.resolve(), args.cache_root.resolve())
+        except Exception:
+            state = 'build'
+        print('STATE: ' + state, flush=True)
+        return 0
     args.cache_root.mkdir(parents=True, exist_ok=True)
     log_path = args.cache_root / 'launcher.log'
     with (args.cache_root / 'launcher.lock').open('a') as lock, log_path.open('a') as log:

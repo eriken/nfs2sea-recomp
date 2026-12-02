@@ -30,6 +30,7 @@ final class LauncherModel: ObservableObject {
     @Published var confirmTournamentReset = false
     @Published var confirmGameFilesRemoval = false
     @Published var gameFilesInstalled = false
+    @Published var needsBuild = false
     @Published var status = "Choose your game disc image to begin."
     @Published var error: String?
     @Published var needsTools = false
@@ -40,13 +41,16 @@ final class LauncherModel: ObservableObject {
     let gameFiles = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Games/NFS2SEA", isDirectory: true)
 
+    private static let readyStatus = "Ready to launch."
+    private static let buildStatus = "Your game is built from the disc before it starts. This takes a few minutes."
+
     init() {
         if let path = UserDefaults.standard.string(forKey: "gameIconPath"), let image = NSImage(contentsOfFile: path) {
             NSApp.applicationIconImage = image
         }
         if let path = UserDefaults.standard.string(forKey: "lastISO"), FileManager.default.fileExists(atPath: path) {
             iso = URL(fileURLWithPath: path)
-            status = "Ready to launch."
+            status = Self.readyStatus
         }
         refreshGameFiles()
     }
@@ -74,8 +78,10 @@ final class LauncherModel: ObservableObject {
         if picker.runModal() == .OK, let selected = picker.url {
             iso = selected
             error = nil
-            status = "Ready to launch."
+            needsBuild = false
+            status = Self.readyStatus
             UserDefaults.standard.set(selected.path, forKey: "lastISO")
+            refreshLaunchState()
         }
     }
 
@@ -94,6 +100,35 @@ final class LauncherModel: ObservableObject {
 
     func refreshGameFiles() {
         gameFilesInstalled = FileManager.default.fileExists(atPath: gameFiles.path)
+        refreshLaunchState()
+    }
+
+    /// Ask the backend whether Launch must import or build first, without changing game data.
+    func refreshLaunchState() {
+        guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
+        let library = library
+        Task.detached { [self] in
+            let task = Process()
+            let pipe = Pipe()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            task.arguments = [resources.appendingPathComponent("backend.py").path, "--check",
+                              "--image", iso.path, "--resources", resources.path, "--cache-root", library.path]
+            task.standardOutput = pipe
+            task.standardError = FileHandle.nullDevice
+            // Without Command Line Tools there is no Python; keep the plain Launch label.
+            guard (try? task.run()) != nil else { return }
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            task.waitUntilExit()
+            guard task.terminationStatus == 0, output.contains("STATE: ") else { return }
+            let build = output.contains("STATE: build")
+            await MainActor.run {
+                guard self.iso == iso, !self.busy else { return }
+                self.needsBuild = build
+                if self.error == nil, self.status == Self.readyStatus || self.status == Self.buildStatus {
+                    self.status = build ? Self.buildStatus : Self.readyStatus
+                }
+            }
+        }
     }
 
     private func runBackend(videoMode: Int = 1, widescreen: Bool = false,
@@ -357,7 +392,8 @@ struct LauncherView: View {
     }
 
     private var primaryAction: some View {
-        let title = model.gameRunning ? "Return to Game" : model.iso == nil ? "Choose Disc Image…" : "Launch"
+        let title = model.gameRunning ? "Return to Game" : model.iso == nil ? "Choose Disc Image…"
+            : model.needsBuild ? "Build & Launch" : "Launch"
         let icon = model.iso == nil ? "opticaldisc" : "play.fill"
         return Button {
             if model.gameRunning {
