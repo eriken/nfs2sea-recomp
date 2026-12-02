@@ -9,7 +9,7 @@ The upstream checkout does not include a LICENSE file. Its author, TryCatch2022,
 stated publicly that the project is open source under the modified BSD license
 and may be forked and improved
 ([motor-dev/nfs-recompiled#1](https://github.com/motor-dev/nfs-recompiled/issues/1#issuecomment-4923036440),
-2026-07-09). The upstream-derived code and this repository's changes are
+2026-07-09; [archived copy](https://web.archive.org/web/20261202064557/https://github.com/motor-dev/nfs-recompiled/issues/1)). The upstream-derived code and this repository's changes are
 distributed under the BSD 3-Clause License in [LICENSE](LICENSE). Bundled
 third-party files listed below keep their own licenses and notices.
 
