@@ -1,0 +1,70 @@
+name: Bug report
+description: Something doesn't work in the macOS launcher or the game.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **don't attach game files** — no disc images, executables, extracted graphics or audio, or links to download the game. Issues containing game material will be removed.
+
+        Only the macOS (Apple Silicon) build is supported. For Windows or Linux, please fork the project.
+  - type: input
+    id: launcher-version
+    attributes:
+      label: Launcher version
+      description: Shown in the launcher's window title, e.g. v0.3.29.
+      placeholder: v0.3.29
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model and macOS version
+      placeholder: MacBook Pro M3 Pro, macOS 26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: video-mode
+    attributes:
+      label: Video mode
+      options:
+        - Original
+        - Enhance
+        - Enhance 2x
+        - Native
+    validations:
+      required: true
+  - type: checkboxes
+    id: options
+    attributes:
+      label: Launcher options
+      options:
+        - label: Widescreen races
+        - label: Skip intro on launch
+        - label: Disable idle demo
+  - type: dropdown
+    id: input
+    attributes:
+      label: Input
+      multiple: true
+      options:
+        - Keyboard
+        - Mouse
+        - Controller
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Started a Single Race on ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log or crash report
+      description: |
+        The launcher log is at `~/Library/Application Support/NFS2SEA/launcher.log`. For crashes, copy the report from Console.app (Crash Reports).
+      render: text
