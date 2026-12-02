@@ -55,6 +55,7 @@ def package(build, sdl, version, build_id, destination, sign_identity=None):
     if not sdl_license.exists():
         raise ValueError('SDL license missing from install prefix.')
     shutil.copy2(sdl_license, resources / 'Licenses/SDL3.txt')
+    shutil.copy2(ROOT / 'LICENSE', resources / 'Licenses/LICENSE.txt')
     shutil.copy2(ROOT / 'THIRD_PARTY.md', resources / 'Licenses/THIRD_PARTY.md')
     for name in ('backend.py', 'disc_image.py'):
         shutil.copy2(ROOT / 'launcher' / name, resources / name)

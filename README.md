@@ -64,7 +64,8 @@ See the [developer guide](docs/development.md) for building from your own disc,
 supported file hashes, tests and release packaging.
 
 Based on [motor-dev/nfs-recompiled](https://github.com/motor-dev/nfs-recompiled).
-See [THIRD_PARTY.md](THIRD_PARTY.md) for credits and source notices.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for credits and source notices. The source
+code is available under the BSD 3-Clause License; see [LICENSE](LICENSE).
 
 ## Disclaimer
 
