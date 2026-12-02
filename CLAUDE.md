@@ -23,7 +23,7 @@ tests, signing/notarization). Changelog: `docs/release-notes.md`.
 - `disasm/` – disassembly helpers used by the generator.
 - `tests/` – Python `test_*.py` (no game files) and C++ runtime/graphics tests built via CMake.
 - Ignored, local-only: `generated/`, `local/`, `build*/`, `dist/`, `.venv/`.
-  Disc images live in `/Users/erikw/Downloads/nfs-isos` (outside the repo).
+  Disc images are kept outside the repo; see `CLAUDE.local.md` if present.
 
 ## Hard rules
 
@@ -32,8 +32,8 @@ tests, signing/notarization). Changelog: `docs/release-notes.md`.
   `python3 tools/check_source_only.py` after staging; CI repeats it.
 - Only one disc revision is supported (SHA-256 hashes in `docs/development.md`);
   the generator must keep rejecting others explicitly.
-- Don't publish user-identifying info. Git author is the GitHub noreply address;
-  the repo history was scrubbed of a work email — keep it that way.
+- Don't publish personal info: commits use the maintainer's GitHub noreply
+  address, and machine-specific paths belong in the untracked `CLAUDE.local.md`.
 
 ## Build and test
 
