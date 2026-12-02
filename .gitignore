@@ -39,3 +39,4 @@ __pycache__/
 startup.log
 
 *.a
+.claude/settings.local.json

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -m unittest:*)",
+      "Bash(.venv/bin/python -m unittest:*)",
+      "Bash(python3 tools/check_source_only.py)",
+      "Bash(python3 tools/release_notes.py:*)",
+      "Bash(cmake -S . -B build-runtime:*)",
+      "Bash(cmake --build build-runtime:*)",
+      "Bash(ctest --test-dir build-runtime:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(gh release list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)"
+    ]
+  }
+}

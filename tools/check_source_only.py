@@ -8,6 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 TEXT_SUFFIXES = {'.cpp', '.mm', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.yaml', '.toml', '.swift'}
 SPECIAL_NAMES = {'.gitignore', '.gitattributes', 'CMakeLists.txt', 'LICENSE', 'NOTICE'}
+SPECIAL_PATHS = {'.claude/settings.json'}
 BINARY_MAGIC = (b'MZ', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\x7fELF')
 
 
@@ -15,7 +16,7 @@ def violation(name, data):
     path = Path(name)
     if path.parts[0] in {'local', 'generated', 'dist'} or 'disassembly' in path.parts or path.parts[0].startswith('build'):
         return 'local or generated content'
-    if path.suffix not in TEXT_SUFFIXES and path.name not in SPECIAL_NAMES:
+    if path.suffix not in TEXT_SUFFIXES and path.name not in SPECIAL_NAMES and name not in SPECIAL_PATHS:
         return 'not an allowed source/document file'
     if data.startswith(BINARY_MAGIC) or b'\x00' in data:
         return 'binary content'
