@@ -58,6 +58,10 @@ To restart a Tournament, close the game and choose **Reset Tournament Progressâ€
 in the launcher. This keeps your car and opponent setup and leaves the other
 race modes alone. Multiplayer Tournament progress lasts for that session only.
 
+To free up disk space, close the game and choose **Remove Game Filesâ€¦** in the
+launcher. This deletes the files imported into `~/Games/NFS2SEA` but keeps your
+saves and settings. They're imported again from your disc image next time you launch.
+
 ## For developers
 
 See the [developer guide](docs/development.md) for building from your own disc,

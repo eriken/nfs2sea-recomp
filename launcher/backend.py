@@ -151,7 +151,7 @@ def prepare_iso(iso, resources, cache_root, log, *, assets_root=None):
     directory = installations / (iso_hash + '-' + build_id[:12])
     game_data = installations / iso_hash / 'GameData'
     if assets_root is None:
-        assets_root = Path.home() / 'Games' / 'NFS2SEA'
+        assets_root = default_assets_root()
     assets = assets_root / iso_hash / 'GameData'
     if not game_data.exists():
         legacy = latest_legacy_game_data(installations, iso_hash)
@@ -344,6 +344,38 @@ def reset_selected_tournament(image, cache_root):
         return reset_tournament_progress(data)
 
 
+def default_assets_root():
+    return Path.home() / 'Games' / 'NFS2SEA'
+
+
+def remove_game_files(assets_root=None):
+    """Delete imported disc assets; saves and settings in Application Support stay.
+
+    The next launch imports the assets again from the disc image, and the
+    existing GameData links resolve to the recreated files.
+    """
+    assets_root = default_assets_root() if assets_root is None else assets_root
+    parent = assets_root.parent
+    if assets_root.is_symlink():
+        raise RuntimeError(f'{assets_root} links to another location. Remove it in Finder instead.')
+    # An interrupted removal leaves a hidden folder behind; finish it as well.
+    pending = sorted(parent.glob('.' + assets_root.name + '-removing-*')) if parent.is_dir() else []
+    if not assets_root.exists() and not pending:
+        return False
+    if assets_root.exists():
+        # Move first, so an interrupted delete never leaves partial assets in place.
+        staged = parent / f'.{assets_root.name}-removing-{os.getpid()}'
+        assets_root.rename(staged)
+        pending.append(staged)
+    for path in pending:
+        shutil.rmtree(path)
+    try:
+        parent.rmdir()  # Only succeeds when ~/Games is now empty.
+    except OSError:
+        pass
+    return True
+
+
 def video_environment(video_mode=None, render_scale=1, fullscreen=False):
     """Translate launcher modes, retaining the existing CLI scaling flags."""
     native = video_mode == 'native'
@@ -361,8 +393,8 @@ def video_environment(video_mode=None, render_scale=1, fullscreen=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--image', '--iso', dest='image', required=True, type=Path)
-    parser.add_argument('--resources', required=True, type=Path)
+    parser.add_argument('--image', '--iso', dest='image', type=Path)
+    parser.add_argument('--resources', type=Path)
     parser.add_argument('--cache-root', required=True, type=Path)
     parser.add_argument('--video-mode', choices=('original', 'enhance', 'enhance-2x', 'native'))
     parser.add_argument('--render-scale', type=int, choices=(1,2,3), default=1)
@@ -372,7 +404,10 @@ def main():
     parser.add_argument('--skip-intro', action='store_true')
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--reset-tournament', action='store_true')
+    parser.add_argument('--remove-game-files', action='store_true')
     args = parser.parse_args()
+    if not args.remove_game_files and (args.image is None or args.resources is None):
+        parser.error('--image and --resources are required')
     args.cache_root.mkdir(parents=True, exist_ok=True)
     log_path = args.cache_root / 'launcher.log'
     with (args.cache_root / 'launcher.lock').open('a') as lock, log_path.open('a') as log:
@@ -383,6 +418,11 @@ def main():
             return 1
         log.truncate(0)
         try:
+            if args.remove_game_files:
+                removed = remove_game_files()
+                status('Game files removed. They are imported again from your disc image the next time you launch.'
+                       if removed else 'No imported game files were found.')
+                return 0
             if args.reset_tournament:
                 changed = reset_selected_tournament(args.image.resolve(), args.cache_root.resolve())
                 status('Tournament progress reset. Your next Tournament starts from the first track.' if changed

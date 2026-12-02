@@ -28,12 +28,17 @@ final class LauncherModel: ObservableObject {
     @Published var iso: URL?
     @Published var busy = false
     @Published var confirmTournamentReset = false
+    @Published var confirmGameFilesRemoval = false
+    @Published var gameFilesInstalled = false
     @Published var status = "Choose your game disc image to begin."
     @Published var error: String?
     @Published var needsTools = false
 
     let library = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("NFS2SEA", isDirectory: true)
+    // Must match default_assets_root() in backend.py.
+    let gameFiles = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Games/NFS2SEA", isDirectory: true)
 
     init() {
         if let path = UserDefaults.standard.string(forKey: "gameIconPath"), let image = NSImage(contentsOfFile: path) {
@@ -43,6 +48,7 @@ final class LauncherModel: ObservableObject {
             iso = URL(fileURLWithPath: path)
             status = "Ready to launch."
         }
+        refreshGameFiles()
     }
 
     var gameRunning: Bool {
@@ -82,13 +88,25 @@ final class LauncherModel: ObservableObject {
         runBackend(resetTournament: true)
     }
 
+    func removeGameFiles() {
+        runBackend(removeGameFiles: true)
+    }
+
+    func refreshGameFiles() {
+        gameFilesInstalled = FileManager.default.fileExists(atPath: gameFiles.path)
+    }
+
     private func runBackend(videoMode: Int = 1, widescreen: Bool = false,
-                            disableIdleDemo: Bool = false, skipIntro: Bool = false, resetTournament: Bool = false) {
-        guard let iso, !busy, let resources = Bundle.main.resourceURL else { return }
+                            disableIdleDemo: Bool = false, skipIntro: Bool = false, resetTournament: Bool = false,
+                            removeGameFiles: Bool = false) {
+        guard !busy, let resources = Bundle.main.resourceURL else { return }
+        guard removeGameFiles || iso != nil else { return }
+        let iso = iso
         busy = true
         error = nil
         needsTools = false
-        status = resetTournament ? "Resetting Tournament progress…" : "Preparing to launch…"
+        status = removeGameFiles ? "Removing game files…"
+            : resetTournament ? "Resetting Tournament progress…" : "Preparing to launch…"
         let library = library
         Task.detached { [self] in
             let tools = Process()
@@ -97,7 +115,7 @@ final class LauncherModel: ObservableObject {
             tools.standardOutput = FileHandle.nullDevice
             tools.standardError = FileHandle.nullDevice
             do {
-                if !resetTournament {
+                if !resetTournament && !removeGameFiles {
                     try tools.run()
                     tools.waitUntilExit()
                     if tools.terminationStatus != 0 {
@@ -114,9 +132,13 @@ final class LauncherModel: ObservableObject {
                 let pipe = Pipe()
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                 task.arguments = [resources.appendingPathComponent("backend.py").path,
-                                  "--image", iso.path, "--resources", resources.path,
-                                  "--cache-root", library.path, "--video-mode",
-                                  (LauncherVideoMode(rawValue: videoMode) ?? .original).backendValue]
+                                  "--resources", resources.path, "--cache-root", library.path]
+                if removeGameFiles {
+                    task.arguments?.append("--remove-game-files")
+                } else if let iso {
+                    task.arguments? += ["--image", iso.path, "--video-mode",
+                                        (LauncherVideoMode(rawValue: videoMode) ?? .original).backendValue]
+                }
                 if resetTournament { task.arguments?.append("--reset-tournament") }
                 if widescreen { task.arguments?.append("--widescreen") }
                 if disableIdleDemo { task.arguments?.append("--disable-idle-demo") }
@@ -147,16 +169,20 @@ final class LauncherModel: ObservableObject {
                 task.waitUntilExit()
                 await MainActor.run {
                     self.busy = false
+                    self.refreshGameFiles()
                     NSApp.unhide(nil)
                     NSApp.activate(ignoringOtherApps: true)
                     if task.terminationStatus != 0 && self.error == nil {
-                        self.error = resetTournament ? "Tournament progress could not be reset. Open the log for details." : "The game could not be prepared. Open the log for details."
+                        self.error = removeGameFiles ? "The game files could not be removed. Open the log for details."
+                            : resetTournament ? "Tournament progress could not be reset. Open the log for details."
+                            : "The game could not be prepared. Open the log for details."
                     }
                 }
             } catch {
                 await MainActor.run {
                     self.error = error.localizedDescription
                     self.busy = false
+                    self.refreshGameFiles()
                 }
             }
         }
@@ -273,6 +299,12 @@ struct LauncherView: View {
         } message: {
             Text("Your next Tournament starts from the first track with standings cleared. Your car and opponent setup are kept. Single Race and Knockout progress are unchanged.")
         }
+        .alert("Remove game files?", isPresented: $model.confirmGameFilesRemoval) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove Game Files", role: .destructive) { model.removeGameFiles() }
+        } message: {
+            Text("This permanently deletes the game files imported from your disc in ~/Games/NFS2SEA. Your saves, settings and screenshots are kept. The files are imported again from your disc image the next time you launch.")
+        }
     }
 
     private var playPanel: some View {
@@ -387,8 +419,13 @@ struct LauncherView: View {
 
             Divider()
 
-            Button("Reset Tournament Progress…") { model.confirmTournamentReset = true }
-                .disabled(model.iso == nil || model.busy)
+            HStack(spacing: 10) {
+                Button("Reset Tournament Progress…") { model.confirmTournamentReset = true }
+                    .disabled(model.iso == nil || model.busy)
+                Button("Remove Game Files…") { model.confirmGameFilesRemoval = true }
+                    .disabled(!model.gameFilesInstalled || model.busy)
+                    .help("Delete the game files imported from your disc. Saves are kept.")
+            }
 
             statusPanel
         }
