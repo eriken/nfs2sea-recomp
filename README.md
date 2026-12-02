@@ -61,7 +61,8 @@ race modes alone. Multiplayer Tournament progress lasts for that session only.
 ## For developers
 
 See the [developer guide](docs/development.md) for building from your own disc,
-supported file hashes, tests and release packaging.
+supported file hashes, tests and release packaging. Contributions for the macOS
+build are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Based on [motor-dev/nfs-recompiled](https://github.com/motor-dev/nfs-recompiled).
 See [THIRD_PARTY.md](THIRD_PARTY.md) for credits and source notices. The source
