@@ -25,6 +25,8 @@ jobs:
     needs: source
     runs-on: macos-15
     timeout-minutes: 60
+    # Signing secrets live in the "release" environment, which only v* tags may use.
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
