@@ -23,7 +23,7 @@ The first launch prepares the game and can take a few minutes. If Apple's
 Command Line Tools are missing, the launcher offers to open their installer.
 Later launches reuse the prepared game. Homebrew isn't needed.
 
-macOS may show a security warning for builds distributed without Apple notarization.
+Release builds are signed with Developer ID and notarized by Apple.
 
 ## Video options
 
@@ -65,3 +65,11 @@ supported file hashes, tests and release packaging.
 
 Based on [motor-dev/nfs-recompiled](https://github.com/motor-dev/nfs-recompiled).
 See [THIRD_PARTY.md](THIRD_PARTY.md) for credits and source notices.
+
+## Disclaimer
+
+This is an unofficial fan project. It is not affiliated with, endorsed by or
+sponsored by Electronic Arts Inc. Need for Speed is a trademark of Electronic
+Arts Inc.; other trademarks belong to their respective owners. No game files are
+included or distributed — you need your own legally obtained copy of the game.
+The software is provided as is, without warranty of any kind.
