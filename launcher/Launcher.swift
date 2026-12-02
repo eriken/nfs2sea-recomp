@@ -357,14 +357,20 @@ struct LauncherView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(selectedModeDescription)
-                    .font(.callout)
-                    .foregroundStyle(launcherMuted)
-                Toggle("Widescreen races", isOn: $widescreen)
-                    .help("Menus retain their original 4:3 layout.")
-                Text("Option–Return toggles fullscreen during play.")
-                    .font(.caption)
-                    .foregroundStyle(launcherMuted)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(selectedModeDescription)
+                        .font(.callout)
+                        .foregroundStyle(launcherMuted)
+                    Text("Option–Return toggles fullscreen during play.")
+                        .font(.caption)
+                        .foregroundStyle(launcherMuted)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Widescreen races", isOn: $widescreen)
+                    Text("Wider view while racing. Menus keep their original 4:3 layout.")
+                        .font(.caption)
+                        .foregroundStyle(launcherMuted)
+                }
             }
             .disabled(model.busy)
 
