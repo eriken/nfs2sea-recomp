@@ -1,3 +1,14 @@
+## Changes in 0.3.28
+
+Need for Speed II: Special Edition running natively on Apple Silicon Macs.
+Bring your own Windows SE disc image (ISO or CUE/BIN); the launcher prepares
+the game on first launch. No game files are included.
+
+- Widescreen races, sharper rendering up to native Retina resolution, and improved texture filtering and fog.
+- Controller support with hotplug, mouse support in menus, Tab screenshots and saved race progress.
+- Requires macOS 15 or later. Signed and notarized by Apple.
+- Source code is now available under the BSD 3-Clause License.
+
 ## Changes in 0.3.27
 
 - Simplify the macOS installer so it contains only the launcher and the Applications shortcut.
