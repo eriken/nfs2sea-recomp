@@ -58,14 +58,6 @@ To restart a Tournament, close the game and choose **Reset Tournament Progressâ€
 in the launcher. This keeps your car and opponent setup and leaves the other
 race modes alone. Multiplayer Tournament progress lasts for that session only.
 
-## What to expect
-
-The port has been tested on an M3 Pro, including menus, racing and quitting.
-It's still experimental: intro and menu transitions need refinement, and some
-original graphics effects are incomplete.
-Coverage of other Macs, all tracks, long sessions, controllers and multiplayer
-is still limited. Ultrawide displays and split-screen also need more testing.
-
 ## For developers
 
 See the [developer guide](docs/development.md) for building from your own disc,
