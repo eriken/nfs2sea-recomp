@@ -21,6 +21,19 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(policy.violation('src/segment.cpp', b'const int Application::s_AUTOSegment[] = {};'))
         self.assertIsNone(policy.violation('src/runtime.cpp', b'// runtime code'))
 
+    def test_readme_screenshots_are_the_only_allowed_images(self):
+        webp = b'RIFF\x10\x00\x00\x00WEBPVP8 ' + b'\x00' * 8
+        png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 8
+        self.assertIsNone(policy.violation('docs/images/race.webp', webp))
+        self.assertIsNone(policy.violation('docs/images/launcher.png', png))
+        # Wrong place, nested, disguised, or oversized images are still rejected.
+        self.assertIsNotNone(policy.violation('assets/race.webp', webp))
+        self.assertIsNotNone(policy.violation('docs/images/extra/race.webp', webp))
+        self.assertIsNotNone(policy.violation('docs/images/track.webp', b'MZexample'))
+        self.assertIsNotNone(policy.violation('docs/images/track.qfs', webp))
+        big = webp + b'\x00' * policy.SCREENSHOT_MAX_BYTES
+        self.assertIsNotNone(policy.violation('docs/images/race.webp', big))
+
     def test_prepare_preserves_existing_saves(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

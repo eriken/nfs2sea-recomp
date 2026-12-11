@@ -57,6 +57,8 @@ can be unmounted once the local files have been prepared.
 Run `python3 tools/check_source_only.py` after staging changes. It audits the
 actual Git index and rejects media/binaries, generated translations, and embedded
 executable segments. CI repeats this check. No game files are used by public CI.
+The only images it accepts are README screenshots: WebP or PNG files of at most
+512 KB placed directly in `docs/images/`.
 
 ## Release builds
 

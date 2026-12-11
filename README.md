@@ -6,6 +6,11 @@ Windows, Wine, or Rosetta. This is an experimental community port of the game's
 
 **You'll need your own game disc image.** The download includes no game files.
 
+<p align="center">
+  <img src="docs/images/launcher.webp" alt="The NFS II SE launcher with display and startup options" width="56%">
+  <img src="docs/images/race.webp" alt="A widescreen race in the macOS port, running in a window" width="41.5%">
+</p>
+
 ## Get started
 
 You need an **Apple Silicon Mac**, **macOS 15 or later**, and a Windows

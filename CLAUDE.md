@@ -29,7 +29,8 @@ tests, signing/notarization). Changelog: `docs/release-notes.md`.
 
 - **Never commit game-derived content**: no disc data, EXE/DLL bytes, media,
   `generated/` translations or embedded segment arrays. Run
-  `python3 tools/check_source_only.py` after staging; CI repeats it.
+  `python3 tools/check_source_only.py` after staging; CI repeats it. The only
+  exception is README screenshots: small WebP/PNG files directly in `docs/images/`.
 - Only one disc revision is supported (SHA-256 hashes in `docs/development.md`);
   the generator must keep rejecting others explicitly.
 - Don't publish personal info: commits use the maintainer's GitHub noreply

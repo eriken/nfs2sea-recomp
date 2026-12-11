@@ -10,12 +10,27 @@ TEXT_SUFFIXES = {'.cpp', '.mm', '.h', '.py', '.md', '.txt', '.cmake', '.yml', '.
 SPECIAL_NAMES = {'.gitignore', '.gitattributes', 'CMakeLists.txt', 'LICENSE', 'NOTICE'}
 SPECIAL_PATHS = {'.claude/settings.json'}
 BINARY_MAGIC = (b'MZ', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\x7fELF')
+# README screenshots: small WebP/PNG images directly inside docs/images/.
+SCREENSHOT_DIR = ('docs', 'images')
+SCREENSHOT_MAX_BYTES = 512 * 1024
+
+
+def is_screenshot(path, data):
+    if path.parts[:-1] != SCREENSHOT_DIR or len(data) > SCREENSHOT_MAX_BYTES:
+        return False
+    if path.suffix == '.webp':
+        return data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+    if path.suffix == '.png':
+        return data.startswith(b'\x89PNG\r\n\x1a\n')
+    return False
 
 
 def violation(name, data):
     path = Path(name)
     if path.parts[0] in {'local', 'generated', 'dist'} or 'disassembly' in path.parts or path.parts[0].startswith('build'):
         return 'local or generated content'
+    if is_screenshot(path, data):
+        return None
     if path.suffix not in TEXT_SUFFIXES and path.name not in SPECIAL_NAMES and name not in SPECIAL_PATHS:
         return 'not an allowed source/document file'
     if data.startswith(BINARY_MAGIC) or b'\x00' in data:
